@@ -38,19 +38,19 @@ from PyQt6.QtWidgets import (
 
 # ── palette, read live ───────────────────────────────────────────────────────
 _FALLBACK = {
-    "BG": "#030C18", "PANEL": "#07172B", "PANEL2": "#0A2238",
-    "BORDER": "#0F3A58", "BORDER_A": "#14557E", "BORDER_B": "#1A6E96",
-    "PRI": "#2FD8F5", "PRI_DIM": "#1A6E96", "PRI_GHO": "#0C2E47",
-    "ACC": "#F5A524", "ACC2": "#FFC75A", "GREEN": "#4FD39B",
-    "RED": "#F06A6A", "MUTED_C": "#F0556E",
-    "TEXT": "#A9D8E8", "TEXT_DIM": "#5E92AC", "TEXT_MED": "#8FC2D6",
-    "WHITE": "#DCF6FF", "DARK": "#061628", "BAR_BG": "#0C2E47",
+    "BG": "#140608", "PANEL": "#22090C", "PANEL2": "#2E0E10",
+    "BORDER": "#4A1712", "BORDER_A": "#7A2C16", "BORDER_B": "#A3401C",
+    "PRI": "#FF7A1A", "PRI_DIM": "#A3401C", "PRI_GHO": "#3D1510",
+    "ACC": "#FFC24B", "ACC2": "#FFE08A", "GREEN": "#4FD39B",
+    "RED": "#FF4D4D", "MUTED_C": "#F0556E",
+    "TEXT": "#F3CFB3", "TEXT_DIM": "#A8705A", "TEXT_MED": "#D9A487",
+    "WHITE": "#FFF1E3", "DARK": "#1C0709", "BAR_BG": "#3D1510",
 }
 
 
 def _c(name: str, alpha: int = 255) -> QColor:
     """One palette colour, as ui.C has it right now."""
-    value = _FALLBACK.get(name, "#2FD8F5")
+    value = _FALLBACK.get(name, "#FF7A1A")
     try:
         import ui
         value = getattr(ui.C, name, value)

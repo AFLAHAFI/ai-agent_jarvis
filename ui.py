@@ -80,6 +80,14 @@ def _read_full_config() -> dict:
         return {}
 
 
+DEFAULT_ASSISTANT_NAME = "Kuttichathan"
+
+
+def _aname() -> str:
+    """The assistant's display name from config (Customize panel), or the default."""
+    return (_read_full_config().get("assistant_name") or DEFAULT_ASSISTANT_NAME).strip()
+
+
 # Single source of truth for the release name — the window title, the header
 # badge and the readme must never disagree again.
 APP_VERSION  = "MARK LVI"
@@ -94,7 +102,10 @@ _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
 
 class C:
-    """The unified Stark HUD palette.
+    """The Kuttichathan HUD palette: ember orange on a deep night-maroon,
+    with temple-lamp gold for accents.
+
+    Previous (Stark) notes, kept for the ratios:
 
     Deeper navy than the old one, and a cyan that is bright enough to read as
     glow without washing out: #2FD8F5 against #030C18 is 9.6:1, where the old
@@ -102,27 +113,27 @@ class C:
     Ratios between the members are unchanged, so apply_ui_accent() still
     re-derives the whole family correctly from one chosen colour.
     """
-    BG        = "#030c18"
-    PANEL     = "#07172b"
-    PANEL2    = "#0a2238"
-    BORDER    = "#0f3a58"
-    BORDER_B  = "#1a6e96"
-    BORDER_A  = "#14557e"
-    PRI       = "#2fd8f5"
-    PRI_DIM   = "#1a6e96"
-    PRI_GHO   = "#0c2e47"
-    ACC       = "#f5a524"
-    ACC2      = "#ffc75a"
+    BG        = "#140608"
+    PANEL     = "#22090c"
+    PANEL2    = "#2e0e10"
+    BORDER    = "#4a1712"
+    BORDER_B  = "#a3401c"
+    BORDER_A  = "#7a2c16"
+    PRI       = "#ff7a1a"
+    PRI_DIM   = "#a3401c"
+    PRI_GHO   = "#3d1510"
+    ACC       = "#ffc24b"
+    ACC2      = "#ffe08a"
     GREEN     = "#4fd39b"
     GREEN_D   = "#2fa87a"
-    RED       = "#f06a6a"
+    RED       = "#ff4d4d"
     MUTED_C   = "#f0556e"
-    TEXT      = "#a9d8e8"
-    TEXT_DIM  = "#5e92ac"
-    TEXT_MED  = "#8fc2d6"
-    WHITE     = "#dcf6ff"
-    DARK      = "#061628"
-    BAR_BG    = "#0c2e47"
+    TEXT      = "#f3cfb3"
+    TEXT_DIM  = "#a8705a"
+    TEXT_MED  = "#d9a487"
+    WHITE     = "#fff1e3"
+    DARK      = "#1c0709"
+    BAR_BG    = "#3d1510"
 
 
 # Keys tied to the accent colour — status colours (ACC, GREEN, RED…) stay fixed
@@ -422,7 +433,7 @@ class _SysMetrics:
 _metrics = _SysMetrics()
 
 class HudCanvas(QWidget):
-    def __init__(self, face_path: str, assistant_name: str = "J.A.R.V.I.S", parent=None):
+    def __init__(self, face_path: str, assistant_name: str = "", parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.setMinimumSize(300, 300)
@@ -1117,7 +1128,7 @@ class LogWidget(QTextEdit):
         self._text    = ""
         self._pos     = 0
         self._tag     = "sys"
-        self._ai_name_lc = "jarvis"   # updated when assistant name changes
+        self._ai_name_lc = _aname().lower()   # updated when assistant name changes
         self._tmr = QTimer(self)
         self._tmr.timeout.connect(self._step)
         self._sig.connect(self._enqueue)
@@ -1277,7 +1288,7 @@ class FileDropZone(QWidget):
 
     def _browse(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Select a file for JARVIS", str(Path.home()),
+            self, f"Select a file for {_aname()}", str(Path.home()),
             "All Files (*.*);;"
             "Images (*.jpg *.jpeg *.png *.gif *.webp *.bmp *.svg);;"
             "Documents (*.pdf *.docx *.txt *.md *.pptx);;"
@@ -1503,7 +1514,7 @@ class SetupOverlay(QWidget):
             return w
 
         layout.addWidget(_lbl("◈  INITIALISATION REQUIRED", 13, True))
-        layout.addWidget(_lbl("Configure J.A.R.V.I.S. before first boot.", 9, color=C.PRI_DIM))
+        layout.addWidget(_lbl(f"Configure {_aname()} before first boot.", 9, color=C.PRI_DIM))
         layout.addSpacing(6)
 
         sep = QFrame(); sep.setFrameShape(QFrame.Shape.HLine)
@@ -1699,7 +1710,7 @@ class CustomizeOverlay(QWidget):
     saved = pyqtSignal(str, str, str, str)   # assistant_name, user_name, ui_color, voice
     _OW, _OH = 400, 588
 
-    def __init__(self, assistant_name="JARVIS", user_name="",
+    def __init__(self, assistant_name="", user_name="",
                  ui_color=DEFAULT_UI_COLOR, voice="", parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -1905,7 +1916,7 @@ class CustomizeOverlay(QWidget):
         self.hide()
 
     def _save(self):
-        name = self._name_input.text().strip() or "JARVIS"
+        name = self._name_input.text().strip() or DEFAULT_ASSISTANT_NAME
         user = self._user_input.text().strip()
         self.saved.emit(name, user, self._sel_color or DEFAULT_UI_COLOR, self._sel_voice)
         self.hide()
@@ -2275,10 +2286,10 @@ class AudioDeviceOverlay(_HudOverlay):
         self._level_seen.connect(self._on_level)
         self._test_result.connect(self._on_result)
 
-        self._in_box  = _row("MICROPHONE — what JARVIS hears you with",
+        self._in_box  = _row(f"MICROPHONE — what {_aname()} hears you with",
                              "input", get_input_device())
         lay.addSpacing(4)
-        self._out_box = _row("SPEAKERS — what JARVIS talks through",
+        self._out_box = _row(f"SPEAKERS — what {_aname()} talks through",
                              "output", get_output_device())
 
         # ── Output volume, beside the output device ──────────────────────────
@@ -2579,7 +2590,7 @@ class MemoryOverlay(_HudOverlay):
 
         from memory.memory_manager import all_entries_for_ui
 
-        hdr = QLabel("🧠  WHAT JARVIS REMEMBERS")
+        hdr = QLabel(f"🧠  WHAT {_aname().upper()} REMEMBERS")
         hdr.setFont(QFont("Courier New", 12, QFont.Weight.Bold))
         hdr.setStyleSheet(f"color: {C.PRI}; background: transparent;")
         self._lay.addWidget(hdr)
@@ -4138,7 +4149,7 @@ class RemoteKeyOverlay(QWidget):
         if _blocked:
             warn = _lbl(
                 "⚠  Windows is blocking incoming connections to this copy of "
-                "Python, so your phone cannot reach this page. Restart JARVIS "
+                f"Python, so your phone cannot reach this page. Restart {_aname()} "
                 "and accept the Windows prompt, or remove the rules named "
                 + ", ".join(sorted({n for n, _ in _blocked}))
                 + " under Windows Defender Firewall → Inbound Rules.",
@@ -4277,7 +4288,7 @@ class RemoteKeyOverlay(QWidget):
         self._qr_label.setStyleSheet(
             "color: #00ff88; background: #001a0d; border-radius: 10px;"
         )
-        self._timer_lbl.setText("Phone connected — JARVIS ready")
+        self._timer_lbl.setText(f"Phone connected — {_aname()} ready")
         self._timer_lbl.setStyleSheet(f"color: {C.GREEN}; background: transparent;")
 
     def _refresh_key(self):
@@ -4358,7 +4369,7 @@ class MiniAssistantWindow(QWidget):
 
         restore = QPushButton("OPEN HUD ↗")
         restore.setCursor(Qt.CursorShape.PointingHandCursor)
-        restore.setToolTip("Restore full Stark Arc Reactor HUD (Ctrl+M)")
+        restore.setToolTip("Restore full HUD (Ctrl+M)")
         restore.clicked.connect(self._restore)
         top.addWidget(restore)
         root.addLayout(top)
@@ -4521,7 +4532,7 @@ class MainWindow(QMainWindow):
 
         # Load customization from config
         _cfg = _read_full_config()
-        self._assistant_name: str = (_cfg.get("assistant_name") or "JARVIS").strip()
+        self._assistant_name: str = (_cfg.get("assistant_name") or DEFAULT_ASSISTANT_NAME).strip()
         _display = self._assistant_name.upper()
 
         # Apply the saved UI colour BEFORE panels/stylesheets are built
@@ -5196,7 +5207,7 @@ class MainWindow(QMainWindow):
             sc.TargetPath       = target
             sc.Arguments        = f'"{args}"'
             sc.WorkingDirectory = work_dir
-            sc.Description      = "J.A.R.V.I.S AI Assistant"
+            sc.Description      = f"{_aname()} AI Assistant"
             sc.IconLocation     = icon_loc
             sc.save()
             return
@@ -5211,7 +5222,7 @@ class MainWindow(QMainWindow):
             f'sc.TargetPath = "{target}"',
             f'sc.Arguments = Chr(34) & "{args}" & Chr(34)',
             f'sc.WorkingDirectory = "{work_dir}"',
-            'sc.Description = "J.A.R.V.I.S AI Assistant"',
+            f'sc.Description = "{_aname()} AI Assistant"',
             f'sc.IconLocation = "{icon_loc}"',
             'sc.Save',
         ])
@@ -5334,14 +5345,14 @@ class MainWindow(QMainWindow):
             if _os == "Windows":
                 pythonw  = python.parent / "pythonw.exe"
                 target   = str(pythonw if pythonw.exists() else python)
-                lnk      = str(desktop / "J.A.R.V.I.S.lnk")
+                lnk      = str(desktop / f"{_aname()}.lnk")
                 icon_loc = str(ico_path) if ico_path.exists() else f"{target},0"
                 self._create_lnk_windows(lnk, target, str(script),
                                          str(script.parent), icon_loc)
 
             # ── macOS — proper .app bundle (no Terminal window) ───────────────
             elif _os == "Darwin":
-                app     = desktop / "J.A.R.V.I.S.app"
+                app     = desktop / f"{_aname()}.app"
                 mac_dir = app / "Contents" / "MacOS"
                 res_dir = app / "Contents" / "Resources"
                 mac_dir.mkdir(parents=True, exist_ok=True)
@@ -5367,7 +5378,7 @@ class MainWindow(QMainWindow):
                     '  <key>CFBundleExecutable</key><string>JARVIS</string>\n'
                     '  <key>CFBundleIdentifier</key>'
                     '<string>com.jarvis.assistant</string>\n'
-                    '  <key>CFBundleName</key><string>J.A.R.V.I.S</string>\n'
+                    '  <key>CFBundleName</key><string>KUTTICHATHAN</string>\n'
                     '  <key>CFBundlePackageType</key><string>APPL</string>\n'
                     '  <key>CFBundleVersion</key><string>1.0</string>\n'
                     '</dict></plist>\n'
@@ -5405,10 +5416,10 @@ class MainWindow(QMainWindow):
                         png_path = ico_path  # fallback to .ico
 
                 icon_line = f"Icon={png_path}\n" if png_path.exists() else ""
-                desk = desktop / "J.A.R.V.I.S.desktop"
+                desk = desktop / f"{_aname()}.desktop"
                 desk.write_text(
                     "[Desktop Entry]\n"
-                    "Name=J.A.R.V.I.S\n"
+                    f"Name={_aname()}\n"
                     f"Exec={python} {script}\n"
                     f"Path={script.parent}\n"
                     "Type=Application\n"
@@ -5767,7 +5778,7 @@ class MainWindow(QMainWindow):
         self._title_lbl.setFont(QFont("Courier New", 17, QFont.Weight.Bold))
         self._title_lbl.setStyleSheet(f"color: {C.PRI}; background: transparent;")
         mid.addWidget(self._title_lbl)
-        _sub_text = "STARK INDUSTRIES // MARK LVI ARC REACTOR HUD"
+        _sub_text = "ചാത്തൻ സേവ // MAGIC SPIRIT HELPER"
         self._sub_lbl = QLabel(_sub_text)
         self._sub_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._sub_lbl.setFont(QFont("Courier New", 7))
@@ -6798,7 +6809,8 @@ class MainWindow(QMainWindow):
 
         lay.addWidget(_fl("[F4] Mute  ·  [F11] Fullscreen"))
         lay.addStretch()
-        lay.addWidget(_fl("By FatihMakes", C.PRI_DIM))
+        # CC BY-NC 4.0 (see LICENSE) requires crediting the original author.
+        lay.addWidget(_fl("By AFLAHAFI · based on MARK LVI by FatihMakes", C.PRI_DIM))
         return w
 
     def _on_file_selected(self, path: str):
@@ -7057,7 +7069,7 @@ class MainWindow(QMainWindow):
                               else "◉  HUD: REACTOR CORE")
         self._hud_btn.setStyleSheet(style)
         self._hud_btn.setToolTip(
-            "An animated head that speaks your words and shows what JARVIS is "
+            f"An animated head that speaks your words and shows what {_aname()} is "
             "doing. Tap to switch to the reactor core."
             if face else
             "A reactor core that turns with the state and moves with your voice. "
@@ -7080,7 +7092,7 @@ class MainWindow(QMainWindow):
             pass
         self._refresh_hud_btn()
         self._log.append_log({
-            "stark":  "SYS: HUD switched to the unified Stark core.",
+            "stark":  "SYS: HUD switched to the Chathan fire core.",
             "face":   "SYS: HUD switched to the animated face.",
             "core":   "SYS: HUD switched to the classic reactor core.",
             "hybrid": "SYS: HUD switched to hybrid — face while speaking.",
@@ -7219,7 +7231,7 @@ class MainWindow(QMainWindow):
             self._customize_overlay.hide()
         cw = self.centralWidget()
         ov = CustomizeOverlay(
-            cfg.get("assistant_name", "JARVIS") or "JARVIS",
+            cfg.get("assistant_name") or DEFAULT_ASSISTANT_NAME,
             cfg.get("user_name", ""),
             cfg.get("ui_color", "") or DEFAULT_UI_COLOR,
             cfg.get("voice_name", ""),
@@ -7246,12 +7258,14 @@ class MainWindow(QMainWindow):
     def _apply_name_update(self, name: str, user_name: str, ui_color: str = "",
                            voice: str = ""):
         """Update all name/theme-dependent UI elements and persist to config."""
-        self._assistant_name = name.strip() or "JARVIS"
+        self._assistant_name = name.strip() or DEFAULT_ASSISTANT_NAME
         display = self._assistant_name.upper()
         self.setWindowTitle(f"{display} — {APP_VERSION}")
         self._title_lbl.setText(display)
         if display in ("JARVIS", "J.A.R.V.I.S"):
             self._sub_lbl.setText("Just A Rather Very Intelligent System")
+        elif display in ("KUTTICHATHAN", "CHATHA"):
+            self._sub_lbl.setText("ചാത്തൻ സേവ // MAGIC SPIRIT HELPER")
         else:
             self._sub_lbl.setText("Personal AI Assistant")
         self._log._ai_name_lc = self._assistant_name.lower()
@@ -7532,7 +7546,7 @@ class MainWindow(QMainWindow):
             self._overlay.hide()
             self._overlay = None
         self._apply_state("LISTENING")
-        self._assistant_name = _read_full_config().get("assistant_name", "JARVIS") or "JARVIS"
+        self._assistant_name = _aname()
         self._log.append_log(f"SYS: Initialised. OS={os_name.upper()}. {self._assistant_name} online.")
 
 

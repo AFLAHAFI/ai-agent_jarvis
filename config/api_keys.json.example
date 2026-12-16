@@ -5,11 +5,14 @@
   "output_device": "",
   "assistant_name": "Kuttichathan",
   "user_name": "Sir",
-  "ui_color": "#00f0ff",
+  "ui_color": "#ff7a1a",
   "camera_index": 0,
   "hud_style": "hybrid",
   "user_email": "user@example.com",
   "morning_brief_enabled": true,
   "wake_word_enabled": true,
-  "watchdog_enabled": true
+  "watchdog_enabled": true,
+  "voice_name": "Puck",
+  "voice_pitch": 1.3,
+  "wake_model_path": ""
 }
