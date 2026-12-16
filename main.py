@@ -489,6 +489,7 @@ TOOL_DECLARATIONS = [
                         "preferences — favorite food/color/music/film/game/sport, hobbies | "
                         "projects — active projects, goals, things being built | "
                         "relationships — friends, family, partner, colleagues | "
+                        "contacts — email addresses and phone numbers of people | "
                         "wishes — future plans, things to buy, travel dreams | "
                         "notes — habits, schedule, anything else worth remembering"
                     )
@@ -682,6 +683,8 @@ class JarvisLive:
         self._resume_handle: str | None = None
         self._turn_done_event: asyncio.Event | None = None
         self._dashboard     = None
+        from core.auto_memory import AutoMemory
+        self._auto_memory   = AutoMemory()   # learns names, emails, likes from talk
         self._briefing_sent    = False          # morning briefing fires once per process
         self._sys_monitor      = SystemMonitor()  # persistent cooldown state
         self._proactive        = ProactiveEngine()
@@ -1863,6 +1866,7 @@ class JarvisLive:
                                 self._last_out_logged = ""   # new exchange
                                 self.ui.write_log(f"You: {full_in}")
                                 self._session_log.append(f"User: {full_in}")
+                                self._auto_memory.feed(full_in)
                                 if re.search(r'(\b(hey\s+)?jarvis\b|\b(kutti)?chath(a|an|aa)\b|ചാത്ത)', full_in, re.IGNORECASE):
                                     try:
                                         self.ui.bring_to_front()
@@ -2058,8 +2062,20 @@ class JarvisLive:
                 except Exception:
                     pass
 
+                # Phone speaker / call mode: the same voice goes to the phone.
+                # In call mode the laptop plays silence of the same length, so
+                # timing (mouth, echo guard) stays exactly as before.
+                out = bytes(batch)
                 try:
-                    await asyncio.to_thread(stream.write, bytes(batch))
+                    if self._dashboard:
+                        self._dashboard.push_voice(out)
+                        if self._dashboard.phone_only():
+                            out = bytes(len(out))
+                except Exception:
+                    pass
+
+                try:
+                    await asyncio.to_thread(stream.write, out)
                 except (RuntimeError, asyncio.CancelledError):
                     break   # executor shutting down — exit cleanly
         except Exception as e:

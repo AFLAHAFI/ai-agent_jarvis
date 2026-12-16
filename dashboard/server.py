@@ -878,6 +878,29 @@ class DashboardServer:
         """fn(path: Path) is called after a phone upload is saved."""
         self._upload_callback = fn
 
+    # ── assistant voice → phone (speaker / call mode) ─────────────────────
+
+    def phone_only(self) -> bool:
+        """True while a phone in call mode wants the voice ONLY on the phone."""
+        return any(v.get("only") for v in getattr(self, "_voice_clients", {}).values())
+
+    def push_voice(self, pcm: bytes) -> None:
+        """Send one batch of the assistant's voice (PCM16 mono 24 kHz) to every
+        phone that turned its speaker on. Call from the event loop; never blocks.
+        Not kept in history: audio is live only."""
+        clients = getattr(self, "_voice_clients", None)
+        if not clients or not pcm:
+            return
+
+        async def _send(ws):
+            try:
+                await ws.send_bytes(pcm)
+            except Exception:
+                clients.pop(ws, None)
+
+        for ws in list(clients):
+            asyncio.create_task(_send(ws))
+
     # ── broadcast ────────────────────────────────────────────────────────
 
     async def broadcast(self, msg: dict) -> None:
@@ -1226,6 +1249,28 @@ class DashboardServer:
             if not path.exists() or not path.is_file():
                 return JSONResponse({"error": "Not found"}, status_code=404)
             return FileResponse(str(path), filename=safe)
+
+        # ── Assistant voice → phone speaker (🔊 / 📞 call mode) ─────────────
+
+        @app.websocket("/ws/phone-speaker")
+        async def phone_speaker_ws(websocket: WebSocket, token: str = "", only: int = 0):
+            tok = token.strip()
+            if not _valid(tok):
+                await websocket.close(code=4001)
+                return
+            await websocket.accept()
+            if not hasattr(self, "_voice_clients"):
+                self._voice_clients = {}
+            self._voice_clients[websocket] = {"only": bool(only)}
+            try:
+                while True:
+                    msg = await websocket.receive_json()   # {"only": true|false}
+                    if isinstance(msg, dict) and "only" in msg:
+                        self._voice_clients[websocket] = {"only": bool(msg["only"])}
+            except Exception:
+                pass
+            finally:
+                self._voice_clients.pop(websocket, None)
 
         @app.websocket("/ws")
         async def ws_ep(websocket: WebSocket, token: str = ""):

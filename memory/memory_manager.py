@@ -242,6 +242,7 @@ _CATEGORY_LABELS = {
     "preferences":   "Preferences",
     "projects":      "Active projects / goals",
     "relationships": "People in their life",
+    "contacts":      "Contacts (emails, phones)",
     "wishes":        "Wishes / plans",
     "notes":         "Notes",
 }
