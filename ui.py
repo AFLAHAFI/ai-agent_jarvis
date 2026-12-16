@@ -6552,8 +6552,15 @@ class MainWindow(QMainWindow):
                                       win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
                 win32gui.SetWindowPos(hwnd, win32con.HWND_NOTOPMOST, 0, 0, 0, 0,
                                       win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
-                win32gui.SetForegroundWindow(hwnd)
+                try:
+                    win32gui.SetForegroundWindow(hwnd)
+                except Exception:
+                    pass
                 win32gui.BringWindowToTop(hwnd)
+                # Windows can still refuse focus to a background app; this
+                # older call is not subject to the same foreground lock.
+                if win32gui.GetForegroundWindow() != hwnd:
+                    ctypes.windll.user32.SwitchToThisWindow(hwnd, True)
 
                 if fore_thread and fore_thread != cur_thread:
                     ctypes.windll.user32.AttachThreadInput(fore_thread, cur_thread, False)

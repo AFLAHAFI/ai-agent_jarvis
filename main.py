@@ -1668,6 +1668,11 @@ class JarvisLive:
                 if det is not None:
                     det.feed(indata)
                 return
+            # Awake too: keep listening for "Hey Chatha" locally, so calling the
+            # name always brings the window forward, whatever Gemini's
+            # transcript makes of it. Only a queue push; inference is threaded.
+            if self._wake_enabled and self._wake_detector is not None:
+                self._wake_detector.feed(indata)
             with self._speaking_lock:
                 jarvis_speaking = self._is_speaking
 
