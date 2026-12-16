@@ -135,24 +135,32 @@ def save_push_to_talk_enabled(enabled: bool) -> None:
     _save_flag("push_to_talk_enabled", enabled)
 
 
-HUD_STYLES = ("hybrid", "face", "core")
+HUD_STYLES = ("stark", "hybrid", "face", "core")
 
 
 def get_hud_style() -> str:
     """Which centrepiece the HUD draws: the animated head, or the reactor core.
 
-    Taste, not capability — both render in the same software painter and cost
-    about the same. Defaults to the head because that is what MARK LIV shipped
-    with; anyone who preferred the older look can switch back in ⚙ and the
-    choice survives a restart.
+    Taste, not capability — all of them render in the same software painter
+    and cost about the same.
+
+      stark   the unified HUD: tick ring and triangle core  (the default)
+      face    the animated holographic head
+      core    the original arc reactor
+      hybrid  the head while speaking, the core otherwise
+
+    Defaults to "stark", which is the centrepiece the rest of the window is
+    now drawn around. An existing install keeps whatever it had saved, and
+    anyone who prefers another look switches in ⚙ — the choice survives a
+    restart.
     """
-    v = str(load_api_keys().get("hud_style", "core")).strip().lower()
-    return v if v in HUD_STYLES else "hybrid"
+    v = str(load_api_keys().get("hud_style", "stark")).strip().lower()
+    return v if v in HUD_STYLES else "stark"
 
 
 def save_hud_style(style: str) -> None:
     s = str(style or "").strip().lower()
-    _save_flag("hud_style", s if s in HUD_STYLES else "hybrid")
+    _save_flag("hud_style", s if s in HUD_STYLES else "stark")
 
 
 # ── Live-session tuning ──────────────────────────────────────────────────────

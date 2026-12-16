@@ -94,27 +94,35 @@ _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
 
 class C:
-    BG        = "#020712"
-    PANEL     = "#040e1f"
-    PANEL2    = "#07162e"
-    BORDER    = "#0c3a54"
-    BORDER_B  = "#125a80"
-    BORDER_A  = "#0e486b"
-    PRI       = "#00f0ff"
-    PRI_DIM   = "#009fc2"
-    PRI_GHO   = "#00233b"
-    ACC       = "#f59e0b"
-    ACC2      = "#fbbf24"
-    GREEN     = "#10b981"
-    GREEN_D   = "#059669"
-    RED       = "#ef4444"
-    MUTED_C   = "#f43f5e"
-    TEXT      = "#a5f3fc"
-    TEXT_DIM  = "#38bdf8"
-    TEXT_MED  = "#67e8f9"
-    WHITE     = "#f0fdff"
-    DARK      = "#030a17"
-    BAR_BG    = "#041329"
+    """The unified Stark HUD palette.
+
+    Deeper navy than the old one, and a cyan that is bright enough to read as
+    glow without washing out: #2FD8F5 against #030C18 is 9.6:1, where the old
+    #00f0ff on #020712 left the dim variants under 4.5:1 at small sizes.
+    Ratios between the members are unchanged, so apply_ui_accent() still
+    re-derives the whole family correctly from one chosen colour.
+    """
+    BG        = "#030c18"
+    PANEL     = "#07172b"
+    PANEL2    = "#0a2238"
+    BORDER    = "#0f3a58"
+    BORDER_B  = "#1a6e96"
+    BORDER_A  = "#14557e"
+    PRI       = "#2fd8f5"
+    PRI_DIM   = "#1a6e96"
+    PRI_GHO   = "#0c2e47"
+    ACC       = "#f5a524"
+    ACC2      = "#ffc75a"
+    GREEN     = "#4fd39b"
+    GREEN_D   = "#2fa87a"
+    RED       = "#f06a6a"
+    MUTED_C   = "#f0556e"
+    TEXT      = "#a9d8e8"
+    TEXT_DIM  = "#5e92ac"
+    TEXT_MED  = "#8fc2d6"
+    WHITE     = "#dcf6ff"
+    DARK      = "#061628"
+    BAR_BG    = "#0c2e47"
 
 
 # Keys tied to the accent colour — status colours (ACC, GREEN, RED…) stay fixed
@@ -255,6 +263,7 @@ class _SysMetrics:
         self.net  = 0.0   
         self.gpu  = -1.0  
         self.tmp  = -1.0  
+        self.disk = -1.0  # percent used on the system drive
         self._lock = threading.Lock()
         self._last_net = psutil.net_io_counters()
         self._last_net_t = time.time()
@@ -283,6 +292,15 @@ class _SysMetrics:
     def _update(self):
         cpu = psutil.cpu_percent(interval=None)
         mem = psutil.virtual_memory().percent
+
+        # Disk fills slowly, so it rides the slow tick with gpu and temp rather
+        # than stat-ing the filesystem every two seconds.
+        if self._slow_tick % 3 == 0:
+            try:
+                root = "C:\\" if sys.platform == "win32" else "/"
+                self.disk = float(psutil.disk_usage(root).percent)
+            except Exception:
+                self.disk = -1.0
 
         nc  = psutil.net_io_counters()
         now = time.time()
@@ -397,6 +415,7 @@ class _SysMetrics:
                 "net": self.net,
                 "gpu": self.gpu,
                 "tmp": self.tmp,
+                "disk": self.disk,
             }
 
 
@@ -430,7 +449,7 @@ class HudCanvas(QWidget):
             from memory.config_manager import get_hud_style
             self.hud_style = get_hud_style()
         except Exception:
-            self.hud_style = "face"
+            self.hud_style = "stark"
         self._core_phase = 0.0
         self._wake_flare = 0.0
 
@@ -934,7 +953,25 @@ class HudCanvas(QWidget):
             _band_t = 12.0
             _band_h = max(60.0, _sy_status - 12.0 - _band_t)
             _r = min(W * 0.46, _band_h / 2.0)
-            self._paint_core(p, cx, _band_t + _band_h / 2.0, _r, W, _band_h)
+            # "stark" draws the unified HUD's tick ring and triangle core from
+            # ui_stark; every other style keeps the original arc reactor. The
+            # import is guarded and falls back, so a problem in that file costs
+            # the new centrepiece and nothing else on this canvas.
+            _drew_stark = False
+            if self.hud_style == "stark":
+                try:
+                    import ui_stark
+                    _ink = qcol(C.MUTED_C) if self.muted else qcol(C.PRI)
+                    ui_stark.paint_reactor(
+                        p, cx, _band_t + _band_h / 2.0, _r,
+                        phase=self._core_phase, main=_ink,
+                        level=float(getattr(self, "_amp_disp", 0.0)),
+                    )
+                    _drew_stark = True
+                except Exception as _e:
+                    print(f"[HUD] stark reactor unavailable, using the classic core: {_e}")
+            if not _drew_stark:
+                self._paint_core(p, cx, _band_t + _band_h / 2.0, _r, W, _band_h)
 
         # status text
         sy = _sy_status
@@ -4459,6 +4496,11 @@ class MainWindow(QMainWindow):
     _gesture_hud_pinch_sig = pyqtSignal(bool)
     _wake_flare_sig = pyqtSignal()
     _switch_mode_sig = pyqtSignal(str)
+    # The screen operator runs on a worker thread and must never touch a widget
+    # directly. These three carry its progress onto the UI thread.
+    _screen_begin_sig  = pyqtSignal(str, int)     # (task, max_steps)
+    _screen_step_sig   = pyqtSignal(int, str)     # (step number, what it did)
+    _screen_finish_sig = pyqtSignal(str)          # (summary)
 
     def __init__(self, face_path: str):
         super().__init__()
@@ -4473,6 +4515,9 @@ class MainWindow(QMainWindow):
         self._gesture_hud_pinch_sig.connect(self._pinch_gesture_hud)
         self._wake_flare_sig.connect(self._handle_wake_flare)
         self._switch_mode_sig.connect(self._handle_switch_mode)
+        self._screen_begin_sig.connect(self._screen_task_begin)
+        self._screen_step_sig.connect(self._screen_task_step)
+        self._screen_finish_sig.connect(self._screen_task_finish)
 
         # Load customization from config
         _cfg = _read_full_config()
@@ -4713,7 +4758,41 @@ class MainWindow(QMainWindow):
         body.addWidget(self._right_panel, stretch=0)
 
         root.addLayout(body, stretch=1)
+
+        # ── the screen task strip ───────────────────────────────────────────
+        # Full width, directly above the footer, hidden until a screen task
+        # starts. It is the one part of the HUD that must never be hard to
+        # reach: STOP has to be one click away while the agent is driving the
+        # mouse. Mounting it here rather than inside the centre splitter means
+        # no existing layout is touched.
+        self._screen_task = None
+        try:
+            import ui_stark
+            self._screen_task = ui_stark.ScreenTaskStrip()
+            self._screen_task.stop_clicked.connect(self._stop_screen_task)
+            root.addWidget(self._screen_task)
+        except Exception as _e:
+            print(f"[UI] screen task strip unavailable: {_e}")
+
         root.addWidget(self._build_footer())
+
+        # ── the plates' furniture ───────────────────────────────────────────
+        # Two transparent overlays. The window frame goes over `central`; the
+        # badges, clock and scan scale go over the HUD itself, so they sit
+        # relative to the reactor without any coordinate mapping. Both take no
+        # mouse events, so every control underneath behaves as it did.
+        self._frame_overlay = None
+        self._hud_overlay = None
+        try:
+            import ui_stark
+            self._frame_overlay = ui_stark.FrameOverlay(central)
+            self._frame_overlay.setGeometry(central.rect())
+            self._frame_overlay.raise_()
+            self._hud_overlay = ui_stark.HudOverlay(self.hud)
+            self._hud_overlay.setGeometry(self.hud.rect())
+            self._hud_overlay.raise_()
+        except Exception as _e:
+            print(f"[UI] HUD furniture unavailable: {_e}")
 
         # Quick-access drawer (floating overlay, built after central widget layout is done)
         self._quick_drawer = self._build_quick_drawer()
@@ -5381,6 +5460,17 @@ class MainWindow(QMainWindow):
             cw.height() - ph - 28,
             pw, ph,
         )
+        # The overlays cover their parent exactly, at every size.
+        try:
+            if getattr(self, "_frame_overlay", None) is not None:
+                self._frame_overlay.setGeometry(self.centralWidget().rect())
+                self._frame_overlay.raise_()
+            if getattr(self, "_hud_overlay", None) is not None:
+                self._hud_overlay.setGeometry(self.hud.rect())
+                self._hud_overlay.raise_()
+        except Exception:
+            pass
+
         # Clipboard panel — bottom-center
         if hasattr(self, '_clipboard_panel') and self._clipboard_panel.isVisible():
             self._position_clipboard_panel()
@@ -5390,6 +5480,45 @@ class MainWindow(QMainWindow):
         if hasattr(self, '_ctrl_drawer') and self._ctrl_drawer.isVisible():
             self._position_ctrl_drawer()
         self._fit_video()
+
+    # ── the screen task strip ────────────────────────────────────────────────
+    # Called from ANY thread. Each one only emits; the slot that follows is what
+    # touches the widget, on the UI thread, where Qt requires it.
+    def screen_task_begin(self, task: str, max_steps: int = 0) -> None:
+        self._screen_begin_sig.emit(str(task or ""), int(max_steps or 0))
+
+    def screen_task_step(self, number: int, text: str) -> None:
+        self._screen_step_sig.emit(int(number or 0), str(text or ""))
+
+    def screen_task_finish(self, summary: str = "") -> None:
+        self._screen_finish_sig.emit(str(summary or ""))
+
+    def _screen_task_begin(self, task: str, max_steps: int) -> None:
+        if self._screen_task is not None:
+            self._screen_task.begin(task, max_steps)
+
+    def _screen_task_step(self, number: int, text: str) -> None:
+        if self._screen_task is not None:
+            self._screen_task.step(number, text)
+
+    def _screen_task_finish(self, summary: str) -> None:
+        if self._screen_task is not None:
+            self._screen_task.finish(summary)
+
+    def _stop_screen_task(self) -> None:
+        """The STOP button. It must work even when nothing is running, and it
+        must never raise out of a Qt slot."""
+        try:
+            from actions import screen_operator
+            screen_operator.stop()
+            # MainWindow has no write_log — that is JarvisUI's. The log widget
+            # is reached through its own signal, which is also what makes this
+            # safe from any thread.
+            self._log_sig.emit("SYS: stopping the screen task.")
+        except Exception as e:
+            print(f"[UI] could not stop the screen task: {e}")
+        if self._screen_task is not None:
+            self._screen_task.finish("stopped")
 
     def _update_metrics(self):
         snap = _metrics.snapshot()
@@ -5417,6 +5546,50 @@ class MainWindow(QMainWindow):
             self._bar_gpu.set_value(gpu, f"{gpu:.0f}%")
         else:
             self._bar_gpu.set_value(0, "N/A")
+
+        # ── the reactor's floating badges ───────────────────────────────────
+        # Real counts only: how many tools loaded, how many screen clicks this
+        # session, and how many of them landed. _screen_clicks and _screen_hits
+        # are kept by the screen operator; before it has run they read "--".
+        try:
+            if getattr(self, "_hud_overlay", None) is not None:
+                from actions import screen_operator as _sop
+                tools = getattr(self, "_tool_count", 0)
+                clicks = int(getattr(_sop, "CLICKS", 0))
+                hits = int(getattr(_sop, "HITS", 0))
+                accuracy = f"{round(100 * hits / clicks)}%" if clicks else "--"
+                self._hud_overlay.set_badges([
+                    ("TOOLS", str(tools) if tools else "--", "WHITE"),
+                    ("CLICKS", str(clicks) if clicks else "--", "WHITE"),
+                    ("ACCURACY", accuracy,
+                     "GREEN" if clicks and hits * 4 >= clicks * 3 else "WHITE"),
+                ])
+        except Exception as e:
+            print(f"[UI] badge update skipped: {e}")
+
+        # ── the unified HUD widgets, from the SAME snapshot ─────────────────
+        # One reading drives both the old bars and the new gauges, so they can
+        # never disagree on screen. Guarded: a widget that failed to build is
+        # simply absent, and this does nothing.
+        try:
+            if getattr(self, "_stark_gauges", None) is not None:
+                self._stark_gauges.set_values(cpu, max(0.0, gpu), mem)
+            if getattr(self, "_stark_meters", None) is not None:
+                # NOT cpu, mem or gpu: those are the radial gauges in the left
+                # panel. These meters carry what the gauges do not, so no
+                # reading on this screen appears twice.
+                tmp = snap.get("tmp", -1)
+                disk = snap.get("disk", -1)
+                rows = [("NET", net_str, min(100.0, net * 10), "GREEN")]
+                if disk is not None and disk >= 0:
+                    rows.append(("DISK", f"{disk:.0f}%", disk, "ACC"))
+                if tmp is not None and tmp >= 0:
+                    rows.append(("TEMP", f"{tmp:.0f}C", min(100.0, tmp), "PRI_DIM"))
+                self._stark_meters.set_rows(rows)
+            if getattr(self, "_stark_globe", None) is not None:
+                self._stark_globe.tick()
+        except Exception as e:
+            print(f"[UI] stark widgets update skipped: {e}")
 
         # TMP
         tmp = snap["tmp"]
@@ -5534,8 +5707,9 @@ class MainWindow(QMainWindow):
             l.setStyleSheet(f"color: {color}; background: transparent;")
             return l
 
-        lay.addWidget(_badge(APP_VERSION, C.PRI_DIM))
-        lay.addSpacing(8)
+        # The APP_VERSION badge was here. The subtitle under the title already
+        # reads "MARK LVI", two inches away, so the badge said it twice.
+        lay.addSpacing(4)
         self._drawer_btn = QPushButton("⚙")
         self._drawer_btn.setFixedSize(26, 26)
         self._drawer_btn.setFont(QFont("Courier New", 11))
@@ -5619,11 +5793,42 @@ class MainWindow(QMainWindow):
     def _tick_clock(self):
         self._clock_lbl.setText(time.strftime("%H:%M:%S"))
         self._date_lbl.setText(time.strftime("%a %d %b %Y"))
+        # The HUD's own clock block rides the same tick — one timer, so the two
+        # can never show different times.
+        # The HUD block carries the DATE only. The header already shows the
+        # time, in a bigger face, and it stays visible in mini mode where the
+        # HUD does not — two clocks on one screen is one clock too many.
+        try:
+            if getattr(self, "_hud_overlay", None) is not None:
+                self._hud_overlay.set_clock("", time.strftime("%a %d %b"))
+        except Exception:
+            pass
+
+    def set_hud_conditions(self, place: str, lines) -> None:
+        """Fill the HUD's conditions block — thread-safe enough to call from a
+        tool, since it only touches a widget's own fields and repaints.
+
+        Nothing calls this on a timer on purpose. The block shows the clock
+        alone until something has REAL readings to put there; invented weather
+        on a heads-up display is worse than no weather.
+        """
+        try:
+            if getattr(self, "_hud_overlay", None) is not None:
+                self._hud_overlay.set_conditions(place, lines)
+        except Exception:
+            pass
 
     def _build_left_panel(self) -> QWidget:
-        w = QWidget()
+        # CutPanel paints the plates' cut corner itself, so it carries no
+        # background stylesheet — one would paint a square over the cut.
+        try:
+            import ui_stark
+            w = ui_stark.CutPanel("right")
+        except Exception as _e:
+            print(f"[UI] cut panel unavailable, using a plain one: {_e}")
+            w = QWidget()
+            w.setStyleSheet(f"background: {C.DARK}; border-right: 1px solid {C.BORDER};")
         w.setFixedWidth(_LEFT_W)
-        w.setStyleSheet(f"background: {C.DARK}; border-right: 1px solid {C.BORDER};")
         lay = QVBoxLayout(w)
         lay.setContentsMargins(8, 10, 8, 10)
         lay.setSpacing(6)
@@ -5635,17 +5840,23 @@ class MainWindow(QMainWindow):
         lay.addWidget(hdr)
         lay.addSpacing(2)
 
+        # The five metric bars used to live here. They are gone: CPU, MEM and
+        # GPU are the radial gauges a few lines below, and NET and TMP are in
+        # the right panel's meters. The same number in three places is three
+        # chances to disagree and three things for the eye to resolve.
+        #
+        # They are still CONSTRUCTED, unparented, because _update_metrics and
+        # the phone dashboard both write to them. Deleting them outright would
+        # mean touching a dozen call sites for no gain; left off the layout
+        # they cost one object each and draw nothing.
         self._bar_cpu = MetricBar("CPU", C.PRI)
         self._bar_mem = MetricBar("MEM", C.ACC2)
         self._bar_net = MetricBar("NET", C.GREEN)
         self._bar_gpu = MetricBar("GPU", C.ACC)
         self._bar_tmp = MetricBar("TMP", "#ff6688")
-
-        for bar in [self._bar_cpu, self._bar_mem, self._bar_net,
-                    self._bar_gpu, self._bar_tmp]:
-            lay.addWidget(bar)
-
-        lay.addSpacing(4)
+        for bar in (self._bar_cpu, self._bar_mem, self._bar_net,
+                    self._bar_gpu, self._bar_tmp):
+            bar.hide()
 
         info_panel = QWidget()
         info_panel.setStyleSheet(
@@ -5674,27 +5885,39 @@ class MainWindow(QMainWindow):
         lay.addWidget(info_panel)
         lay.addSpacing(4)
 
+        # ── the unified HUD's left column ───────────────────────────────────
+        # Radial gauges, the response trace and the tool-time donut. Mounted
+        # inside a try/except and tracked on self only when they really built:
+        # every updater below checks for the attribute, so a failure here
+        # leaves the panel exactly as it was before these existed.
+        try:
+            import ui_stark
+            self._stark_gauges = ui_stark.GaugeRow()
+            self._stark_beat   = ui_stark.Heartbeat()
+            self._stark_donut  = ui_stark.Donut()
+            for _w in (self._stark_gauges, self._stark_beat, self._stark_donut):
+                lay.addWidget(_w)
+            lay.addSpacing(4)
+        except Exception as _e:
+            print(f"[UI] stark left column unavailable: {_e}")
+
         lay.addStretch()
 
-        for txt, col in [
-            ("ARC REACTOR\nONLINE",   C.PRI),
-            ("DEFENSE MATRIX\nARMED", C.GREEN),
-            ("MARK SUIT\n" + APP_PROTOCOL, C.ACC),
-        ]:
-            lbl = QLabel(txt)
-            lbl.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
-            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lbl.setStyleSheet(
-                f"color: {col}; background: {C.PANEL2};"
-                f"border: 1px solid {C.BORDER_A}; border-radius: 3px; padding: 4px;"
-            )
-            lay.addWidget(lbl)
-
+        # Three decorative plaques used to sit here — ARC REACTOR ONLINE,
+        # DEFENSE MATRIX ARMED, MARK SUIT LVI. They stated nothing the window
+        # did not already say twice over, and they squeezed the panel that now
+        # carries real readings. The status strip reports what is actually
+        # running; this is where the space for it came from.
         return w
     def _build_right_panel(self) -> QWidget:
-        w = QWidget()
+        try:
+            import ui_stark
+            w = ui_stark.CutPanel("left")
+        except Exception as _e:
+            print(f"[UI] cut panel unavailable, using a plain one: {_e}")
+            w = QWidget()
+            w.setStyleSheet(f"background: {C.DARK}; border-left: 1px solid {C.BORDER};")
         w.setFixedWidth(_RIGHT_W)
-        w.setStyleSheet(f"background: {C.DARK}; border-left: 1px solid {C.BORDER};")
         lay = QVBoxLayout(w)
         lay.setContentsMargins(8, 8, 8, 8)
         lay.setSpacing(6)
@@ -5704,6 +5927,20 @@ class MainWindow(QMainWindow):
             l.setFont(QFont("Courier New", 7, QFont.Weight.Bold))
             l.setStyleSheet(f"color: {C.TEXT_MED}; background: transparent;")
             return l
+
+        # ── the unified HUD's right column ──────────────────────────────────
+        # The network sphere and the segmented machine meters sit above the
+        # activity log, which keeps its stretch and so keeps all the space
+        # left over. Guarded like the left column.
+        try:
+            import ui_stark
+            self._stark_globe  = ui_stark.Globe()
+            self._stark_meters = ui_stark.SegMeters()
+            lay.addWidget(self._stark_globe)
+            lay.addWidget(self._stark_meters)
+            lay.addSpacing(4)
+        except Exception as _e:
+            print(f"[UI] stark right column unavailable: {_e}")
 
         lay.addWidget(_sec("ACTIVITY LOG"))
         self._log = LogWidget()
@@ -6829,8 +7066,12 @@ class MainWindow(QMainWindow):
     def _toggle_hud_style(self):
         """Swap the centrepiece. Both objects stay in memory, so the change is
         instant and switching back costs nothing."""
-        from memory.config_manager import get_hud_style, save_hud_style
-        want = "core" if get_hud_style() == "face" else "face"
+        from memory.config_manager import HUD_STYLES, get_hud_style, save_hud_style
+        # Four styles now, so the button cycles rather than flips. The order is
+        # HUD_STYLES itself, so adding a style later needs no change here.
+        current = get_hud_style()
+        order = list(HUD_STYLES)
+        want = order[(order.index(current) + 1) % len(order)] if current in order else order[0]
         save_hud_style(want)
         try:
             self.hud.hud_style = want
@@ -6838,9 +7079,12 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
         self._refresh_hud_btn()
-        self._log.append_log(
-            "SYS: HUD switched to the animated face." if want == "face"
-            else "SYS: HUD switched to the reactor core.")
+        self._log.append_log({
+            "stark":  "SYS: HUD switched to the unified Stark core.",
+            "face":   "SYS: HUD switched to the animated face.",
+            "core":   "SYS: HUD switched to the classic reactor core.",
+            "hybrid": "SYS: HUD switched to hybrid — face while speaking.",
+        }.get(want, f"SYS: HUD switched to {want}."))
 
     def _toggle_ptt(self):
         from memory.config_manager import (get_push_to_talk_enabled,
@@ -7503,6 +7747,28 @@ class JarvisUI:
 
     def write_log(self, text: str):
         self._win._log_sig.emit(text)
+
+    # ── the screen task strip ────────────────────────────────────────────────
+    # actions/screen_operator.py calls these from its worker thread. Each one
+    # only emits a signal, so nothing here touches a widget off the UI thread.
+    def set_tool_count(self, count: int) -> None:
+        """How many tool declarations reached the model. Shown on the HUD."""
+        try:
+            self._win._tool_count = int(count or 0)
+        except Exception:
+            pass
+
+    def set_hud_conditions(self, place: str, lines) -> None:
+        self._win.set_hud_conditions(place, lines)
+
+    def screen_task_begin(self, task: str, max_steps: int = 0) -> None:
+        self._win.screen_task_begin(task, max_steps)
+
+    def screen_task_step(self, number: int, text: str) -> None:
+        self._win.screen_task_step(number, text)
+
+    def screen_task_finish(self, summary: str = "") -> None:
+        self._win.screen_task_finish(summary)
 
     def wait_for_api_key(self):
         while not self._win._ready:

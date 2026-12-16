@@ -1,0 +1,26 @@
+# ── MARK LVI — continuous check ───────────────────────────────────────────────
+# Runs the gate on every push and pull request. It installs ruff and NOTHING
+# else: every check in check.py is static, so the 700 MB of PyQt6, mediapipe and
+# onnxruntime that a real install pulls down would buy nothing here.
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          # The app targets 3.12+; 3.13 is what it is developed against.
+          python-version: "3.13"
+
+      - name: Install ruff
+        run: python -m pip install --quiet ruff
+
+      - name: Run the gate
+        run: python check.py

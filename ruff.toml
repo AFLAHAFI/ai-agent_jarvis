@@ -1,0 +1,46 @@
+# ── MARK LVI — lint configuration ─────────────────────────────────────────────
+# The gate is deliberately NARROW. This is a 40,000-line application that was
+# written to work, not to satisfy a linter, and a gate that reports two thousand
+# style opinions is a gate nobody runs. What is enabled here is the set of rules
+# that catch the bugs this project has actually shipped:
+#
+#   F821  undefined name          — dashboard/server.py read a `port` that was
+#                                   never bound, in nine places.
+#   F811  redefinition            — the second definition silently wins.
+#   F401  unused import           — usually the remains of a move; harmless, but
+#                                   it is how a missing dependency hides.
+#   F841  unused local            — a result computed and then dropped.
+#
+# A syntax error needs no rule: ruff reports an unparseable file regardless of
+# what is selected, and tests/test_smoke.py checks it too.
+#
+# Style (line length, quotes, import order) is NOT enforced. Add a rule here
+# only after it has caught something real.
+
+target-version = "py311"
+line-length = 100
+extend-exclude = [".venv", "__pycache__", "build", "dist"]
+
+[lint]
+# The BLOCKING set. Both of these are bugs with no benign reading:
+#   F821  undefined name    — dashboard/server.py read a `port` that was never
+#                             bound, in nine places, and nothing noticed.
+#   F811  redefinition      — the second definition silently wins.
+select = ["F821", "F811"]
+
+# F401 (unused import) and F841 (unused local) are run as a SEPARATE, advisory
+# pass by check.py. They are worth seeing and not worth blocking on: the tree
+# carries 45 of them today, none of which is a bug, and several of the imports
+# are deliberate — a module imported for its side effect, or a name imported in
+# a try/except purely to prove the extra is installed. Clean them in their own
+# commits; do not let them stand between a fix and a green check.
+
+[lint.per-file-ignores]
+# Both loaders import modules by path for discovery, and providers/_tests.py
+# imports things purely to prove they import.
+"core/action_loader.py"  = ["F401"]
+"core/plugin_loader.py"  = ["F401"]
+"providers/_tests.py"    = ["F401", "F841"]
+# A plugin declares its extras with a guarded import at the point of use; the
+# name is deliberately unused when the extra is missing.
+"plugins/*.py"           = ["F401"]

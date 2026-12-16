@@ -736,7 +736,9 @@ def computer_control(
             if coords:
                 time.sleep(0.15)
                 if action == "screen_double_click":
-                    _double_click(x=coords[0], y=coords[1])
+                    # A separate double-click helper was never defined here;
+                    # the click helper takes a click count instead.
+                    _click(x=coords[0], y=coords[1], clicks=2)
                     return f"Double-clicked '{desc}' at {coords}"
                 else:
                     _click(x=coords[0], y=coords[1])

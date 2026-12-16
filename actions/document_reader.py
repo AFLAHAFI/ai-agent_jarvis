@@ -8,6 +8,8 @@ using Gemini LLM, with automatic visual scroll analysis fallback for scanned doc
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -116,31 +118,74 @@ Requirements:
     return f"Sir, I analyzed '{filename}'. Main excerpt: {text[:400].strip()}..."
 
 
+def _open_in_default_app(path: Path) -> None:
+    """Open a file with whatever the OS uses for it.
+
+    os.startfile() exists on Windows ONLY. Calling it on macOS or Linux raises
+    AttributeError, which the caller's except turned into "could not scan" on
+    every non-Windows machine.
+    """
+    if sys.platform == "win32":
+        os.startfile(str(path))           # type: ignore[attr-defined]
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(path)])
+    else:
+        subprocess.Popen(["xdg-open", str(path)])
+
+
+def _screenshot_bytes() -> tuple[bytes, str]:
+    """One screen grab as (bytes, mime). Compressed by screen_processor when it
+    is importable, with pyautogui as the fallback."""
+    try:
+        from actions.screen_processor import _capture_screen
+        return _capture_screen()
+    except Exception:
+        pass
+    import io
+    import pyautogui
+    buf = io.BytesIO()
+    pyautogui.screenshot().save(buf, format="JPEG", quality=80)
+    return buf.getvalue(), "image/jpeg"
+
+
 def _visual_scroll_inspect(path: Path, log) -> str:
     """Opens document on screen, scrolls through, captures vision frames, and synthesizes."""
     log(f"Scanned document detected. Launching visual screen analysis for '{path.name}'…")
     try:
         import pyautogui
-        os.startfile(str(path))
+        from google.genai import types as gtypes
+
+        _open_in_default_app(path)
         time.sleep(2.0)
 
-        # Capture first page view
-        shot1 = pyautogui.screenshot()
-        shot1_path = Path.home() / ".jarvis" / "temp_page1.jpg"
-        shot1_path.parent.mkdir(parents=True, exist_ok=True)
-        shot1.save(str(shot1_path), quality=80)
-
-        # Scroll down to capture next section
+        # Two frames: the first page, then one screenful further down.
+        page1, mime1 = _screenshot_bytes()
         pyautogui.scroll(-700)
         time.sleep(0.8)
-        shot2 = pyautogui.screenshot()
-        shot2_path = Path.home() / ".jarvis" / "temp_page2.jpg"
-        shot2.save(str(shot2_path), quality=80)
+        page2, mime2 = _screenshot_bytes()
 
-        # Use screen vision analysis
-        prompt = f"Analyze and summarize this document '{path.name}' shown on screen. Detail what it contains, key headings, and text."
-        from actions.screen_processor import screen_process
-        return screen_process(query=prompt, angle="screen")
+        prompt = (
+            f"These two screenshots are consecutive views of the document "
+            f"'{path.name}'. Summarize what it contains: the core topic, its key "
+            f"headings, and any important figures or dates you can read. Answer "
+            f"in prose suitable for reading aloud."
+        )
+        # The old code imported screen_process() from actions.screen_processor.
+        # No such function has ever existed there, so this fallback raised
+        # ImportError every time and the scan always reported failure. The
+        # vision call the name implied is made directly instead.
+        answer = gemini.text(
+            [
+                gtypes.Part.from_bytes(data=page1, mime_type=mime1),
+                gtypes.Part.from_bytes(data=page2, mime_type=mime2),
+                prompt,
+            ],
+            tier=gemini.FAST,
+            timeout_ms=25_000,
+        )
+        if answer and len(answer.strip()) > 20:
+            return answer.strip()
+        return f"I opened '{path.name}' on screen but could not read enough of it to summarize."
     except Exception as e:
         return f"Could not perform visual document scan: {e}"
 

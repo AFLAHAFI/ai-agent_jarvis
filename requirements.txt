@@ -45,6 +45,11 @@ pyperclip
 pillow>=10,<13
 opencv-python>=4.8,<5
 mss>=9,<11
+# hand_mouse imports mediapipe at the top of its tracking loop and downloads
+# hand_landmarker.task on first use. It was listed as an optional extra for a
+# pushup_counter plugin that does not exist in this repo, which left the hand
+# gesture mouse — a headline feature — dead on every fresh clone.
+mediapipe>=0.10,<1
 
 # ── System, files & documents ─────────────────────────────────────────────────
 psutil>=5.9,<8
@@ -64,13 +69,15 @@ qrcode[pil]>=7,<9
 # it work on the next launch, not send you back to pip. Every one of these is
 # imported inside a try/except at the point of use, so an uninstalled extra
 # disables exactly one plugin and never touches the rest of the app.
-google-api-python-client     # gmail_control, calendar_control — OAuth
-google-auth-oauthlib         # gmail_control, calendar_control — OAuth
+google-api-python-client     # gmail_assistant, calendar_control — OAuth
+google-auth-oauthlib         # gmail_assistant, calendar_control — OAuth
 tinytuya                     # home_assistant — Tuya / Smart Life bulbs
 paho-mqtt                    # printer_control — MQTT printers
-openpyxl                     # excel_writer — spreadsheet output
+openpyxl                     # file_processor — spreadsheet reading;
+                             #   excel_writer — spreadsheet output
 youtube-transcript-api       # youtube_video — transcript fetch for summaries
-pygetwindow                  # game_updater, chat_takeover — window geometry
+pygetwindow                  # game_updater, computer_control, installer and
+                             #   the WhatsApp/Gmail plugins — window geometry
 
 # ── Windows-only (pip skips these automatically on macOS / Linux) ─────────────
 comtypes;   sys_platform == "win32"
@@ -101,7 +108,6 @@ pynvml                       # system_monitor + the HUD's GPU meter (NVIDIA)
 #   pip install pandas       # file_processor: spreadsheet/CSV analysis
 #   pip install pydub        # file_processor: audio metadata and conversion
 #                            #   (also needs ffmpeg on PATH for most formats)
-#   pip install mediapipe    # pushup_counter: elbow-angle rep detection
 
 # ── Optional: running the assistant on your own models ───────────────────────
 # ⚙ → ENGINE & PROVIDERS lets you replace Gemini Live with your own speech

@@ -1218,6 +1218,13 @@ class JarvisLive:
             ),
         })
 
+        # The HUD's TOOLS badge shows what actually loaded, not a number typed
+        # into a design. A tool rejected for a missing dependency is not counted.
+        try:
+            self.ui.set_tool_count(len(_all_decls))
+        except Exception:
+            pass
+
         parts = [time_ctx, identity_ctx]
         if mem_str:
             parts.append(mem_str)
@@ -2781,7 +2788,35 @@ class JarvisLive:
             await asyncio.sleep(delay)
 
 def main():
+    # ── one JARVIS, however many times it is launched ───────────────────────
+    # Auto-start, a Startup-folder shortcut, run.bat double-clicked, Windows
+    # restoring the last session: each starts another copy, and before this
+    # every copy started cleanly. Two HUDs, two microphones on one device, two
+    # wake-word detectors, two dashboards fighting over port 8001, and every
+    # word answered twice.
+    #
+    # claim() returns False when another copy already holds the port. It has
+    # been asked to come to the front by then, so there is nothing left to do
+    # but leave — WITHOUT building a window, which is what made the second one
+    # visible at all.
+    from core import single_instance
+
+    _ui_holder = {}
+
+    def _raise_existing() -> None:
+        """Called on single_instance's worker thread when a later launch asks
+        for the window. bring_to_front() only emits a Qt signal, so it is safe
+        from any thread."""
+        existing = _ui_holder.get("ui")
+        if existing is not None:
+            existing.bring_to_front()
+
+    if not single_instance.claim(_raise_existing):
+        print("[JARVIS] Already running. Raised the existing window.")
+        return
+
     ui = JarvisUI("face.png")
+    _ui_holder["ui"] = ui
 
     def runner():
         ui.wait_for_api_key()
@@ -2792,7 +2827,12 @@ def main():
             print("\n🔴 Shutting down...")
 
     threading.Thread(target=runner, daemon=True).start()
-    ui.root.mainloop()
+    try:
+        ui.root.mainloop()
+    finally:
+        # The OS frees the socket when this process dies, crash included. This
+        # is for the ordinary exit, so a restart never has to wait on it.
+        single_instance.release()
 
 if __name__ == "__main__":
     main()

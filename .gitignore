@@ -19,6 +19,9 @@ memory/long_term.json
 todo_notes.json
 */todo_notes.json
 memory/todo_notes.json
+# Saved missions. They name the user's own sites, accounts and contacts.
+macros.json
+memory/macros.json
 memory/*.db
 *.docx
 *.doc
@@ -34,8 +37,12 @@ dist/
 .eggs/
 
 # ── Scratch & Patch Test Files ────────────────────────────────────────────────
-patch_*.py
-test_*.py
+# Anchored to the repo root, so a scratch patch_x.py or test_x.py beside main.py
+# stays out while the committed suite under tests/ does not. The old unanchored
+# `test_*.py` matched at every depth, which made it impossible to commit a test.
+/patch_*.py
+/test_*.py
+!tests/
 
 # ── Virtual Environments ─────────────────────────────────────────────────────
 .venv/
