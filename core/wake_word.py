@@ -26,6 +26,23 @@ from typing import Callable
 
 # Pretrained openwakeword model that listens for "Hey Jarvis".
 WAKE_MODEL = "hey_jarvis"
+
+
+def _custom_model_path() -> str:
+    """Path to a custom wake model (e.g. a trained "Chatha" .onnx), or "".
+
+    Set "wake_model_path" in config/api_keys.json to use one. Empty, missing or
+    a path that does not exist falls back to the pretrained "Hey Jarvis" model.
+    Never raises.
+    """
+    try:
+        from memory.config_manager import load_api_keys
+        p = (load_api_keys().get("wake_model_path") or "").strip()
+        return p if p and Path(p).is_file() else ""
+    except Exception:
+        return ""
+
+
 # Score in [0,1]; above this counts as a detection. Tunable per environment.
 DEFAULT_THRESHOLD = 0.5
 # Mic frames arrive at 16 kHz int16; this is just the detector's input rate.
@@ -134,9 +151,11 @@ class WakeWordDetector:
         Safe to call again — a no-op if already running. Never raises."""
         if self._running:
             return True
+        custom = _custom_model_path()
+        self._model_label = Path(custom).stem if custom else "Hey Jarvis"
         try:
             from openwakeword.model import Model
-            self._model = Model(wakeword_models=[WAKE_MODEL], inference_framework="onnx")
+            self._model = Model(wakeword_models=[custom or WAKE_MODEL], inference_framework="onnx")
         except Exception as e:
             self._logger(f"Wake word: could not load model — {e}")
             self._notify("Wake word unavailable — use the WAKE NOW button.")
@@ -146,7 +165,7 @@ class WakeWordDetector:
         self._ready = True
         self._thread = threading.Thread(target=self._loop, daemon=True, name="WakeWordThread")
         self._thread.start()
-        self._logger("Wake word: listening for 'Hey Jarvis'.")
+        self._logger(f"Wake word: listening for '{self._model_label}'.")
         return True
 
     def stop(self) -> None:
