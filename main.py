@@ -692,6 +692,7 @@ class JarvisLive:
         self._session_log: list[str] = []          # conversation turns for end-of-session summary
 
         self._enhanced_live = True  # proactive audio; auto-disabled if the server rejects it
+        self._asr_hints = True      # transcription language hints; same fallback
         self._tuned_live    = True  # turn-taking / media / thinking knobs; same fallback
 
         _base_dir = Path(__file__).resolve().parent
@@ -1371,6 +1372,18 @@ class JarvisLive:
             #  cfg["enable_affective_dialog"] = True )
             if get_proactive_audio_enabled():
                 cfg["proactivity"] = types.ProactivityConfig(proactive_audio=True)
+
+        if self._asr_hints:
+            # Without hints, a short "Hey Chatha" is guessed as Hindi, Japanese
+            # or Chinese and written in that script. Tell the recogniser what
+            # this user speaks, and bias it toward the assistant's names.
+            try:
+                cfg["input_audio_transcription"] = types.AudioTranscriptionConfig(
+                    language_codes=["ml-IN", "en-IN"],
+                    custom_vocabulary=["Hey Chatha", "Chatha", "Chathaa",
+                                       "Kuttichathan", "ചാത്താ", "കുട്ടിച്ചാത്തൻ"])
+            except Exception:
+                pass
 
         if self._tuned_live:
             cfg.update(self._tuning_config())
@@ -2849,6 +2862,18 @@ class JarvisLive:
                     self._conn_backoff = 0 if nxt != live_model else 15
                     if nxt == live_model:
                         await asyncio.sleep(self._conn_backoff)
+                    continue
+
+                # Transcription language hints rejected: drop only those.
+                if self._asr_hints and (
+                    "INVALID_ARGUMENT" in err_str
+                    or "transcription" in err_str.lower()
+                    or "language" in err_str.lower()
+                    or "vocabulary" in err_str.lower()
+                    or "Unknown name" in err_str
+                ):
+                    self._asr_hints = False
+                    print(f"[{_TAG}] Transcription hints rejected — reconnecting without them.")
                     continue
 
                 # Turn-taking / media / thinking knobs rejected by the server
