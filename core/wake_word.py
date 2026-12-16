@@ -43,6 +43,30 @@ def _custom_model_path() -> str:
         return ""
 
 
+def _load_personal():
+    """The personal "Hey Chatha" model trained by tools/train_wake.py, or None.
+
+    It is a small classifier over the same openWakeWord embeddings the main
+    model computes, so it costs almost nothing extra per frame. Set by the
+    trainer as "personal_wake_model" in config/api_keys.json. Never raises.
+    """
+    try:
+        from memory.config_manager import load_api_keys
+        rel = (load_api_keys().get("personal_wake_model") or "").strip()
+        if not rel:
+            return None
+        p = Path(rel)
+        if not p.is_absolute():
+            p = Path(__file__).resolve().parent.parent / p
+        if not p.is_file():
+            return None
+        import joblib
+        data = joblib.load(p)                 # our own file, made on this PC
+        return data if hasattr(data.get("clf"), "predict_proba") else None
+    except Exception:
+        return None
+
+
 # Score in [0,1]; above this counts as a detection. Tunable per environment.
 DEFAULT_THRESHOLD = 0.5
 # Mic frames arrive at 16 kHz int16; this is just the detector's input rate.
@@ -161,6 +185,10 @@ class WakeWordDetector:
             self._notify("Wake word unavailable — use the WAKE NOW button.")
             self._model = None
             return False
+        self._personal = _load_personal()
+        self._personal_hits = 0
+        if self._personal:
+            self._model_label += f" + {self._personal.get('label', 'personal')}"
         self._running = True
         self._ready = True
         self._thread = threading.Thread(target=self._loop, daemon=True, name="WakeWordThread")
@@ -212,7 +240,23 @@ class WakeWordDetector:
                             score = max(score, float(v))
                     if score == 0.0 and scores:
                         score = max(float(v) for v in scores.values())
+                # Personal "Hey Chatha": two frames in a row over its own
+                # threshold, so one noisy frame cannot wake it.
+                import time as _t
+                if _t.monotonic() < getattr(self, "_cool_until", 0.0):
+                    continue                      # one phrase = one wake-up
+                if self._personal and score < self._threshold:
+                    try:
+                        feats = self._model.preprocessor.get_features(self._personal.get("win", 16))
+                        p = float(self._personal["clf"].predict_proba(feats.reshape(1, -1))[0, 1])
+                        self._personal_hits = self._personal_hits + 1 if p >= self._personal["threshold"] else 0
+                        if self._personal_hits >= 2:
+                            self._personal_hits = 0
+                            score = 1.0
+                    except Exception:
+                        self._personal = None     # broken model: keep Hey Jarvis working
                 if score >= self._threshold:
+                    self._cool_until = _t.monotonic() + 2.0
                     # drain any backlog so we don't double-fire on the same utterance
                     self._drain()
                     try:

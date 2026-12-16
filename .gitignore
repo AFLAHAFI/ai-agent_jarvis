@@ -82,3 +82,7 @@ config/paired_devices.json
 
 # Android release signing key (created by tools/build_android.ps1)
 android/kuttichathan-release.jks
+
+# Personal wake word: your voice recordings and the model trained on them
+data/wake/
+models/hey_chatha_personal.pkl
