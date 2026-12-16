@@ -137,7 +137,7 @@ def save_push_to_talk_enabled(enabled: bool) -> None:
     _save_flag("push_to_talk_enabled", enabled)
 
 
-HUD_STYLES = ("stark", "hybrid", "face", "core")
+HUD_STYLES = ("chathan", "stark", "hybrid", "face", "core")
 
 
 def get_hud_style() -> str:
@@ -156,13 +156,13 @@ def get_hud_style() -> str:
     anyone who prefers another look switches in ⚙ — the choice survives a
     restart.
     """
-    v = str(load_api_keys().get("hud_style", "stark")).strip().lower()
-    return v if v in HUD_STYLES else "stark"
+    v = str(load_api_keys().get("hud_style", "chathan")).strip().lower()
+    return v if v in HUD_STYLES else "chathan"
 
 
 def save_hud_style(style: str) -> None:
     s = str(style or "").strip().lower()
-    _save_flag("hud_style", s if s in HUD_STYLES else "stark")
+    _save_flag("hud_style", s if s in HUD_STYLES else "chathan")
 
 
 # ── Live-session tuning ──────────────────────────────────────────────────────

@@ -125,7 +125,7 @@ def test_stop_button_is_wired_to_the_operator() -> None:
 def test_stark_is_a_real_hud_style() -> None:
     cfg = _src("memory/config_manager.py")
     check("'stark' is an allowed HUD style", '"stark"' in cfg and "HUD_STYLES" in cfg)
-    check("'stark' is the default", 'get("hud_style", "stark")' in cfg)
+    check("'chathan' is the default", 'get("hud_style", "chathan")' in cfg)
     check("ui.py draws the stark reactor", 'hud_style == "stark"' in _src("ui.py"))
 
 

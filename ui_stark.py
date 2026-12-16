@@ -62,9 +62,7 @@ def _c(name: str, alpha: int = 255) -> QColor:
 
 
 def _mono(size: int, bold: bool = False) -> QFont:
-    font = QFont("Consolas", size)
-    if not font.exactMatch():
-        font = QFont("Courier New", size)
+    font = QFont("Baloo Chettan 2", size)
     font.setBold(bold)
     return font
 
@@ -83,7 +81,7 @@ def _display(size: int, bold: bool = True) -> QFont:
     called on every paint.
     """
     if not _DISPLAY_CACHE:
-        for name in ("Orbitron", "Bahnschrift SemiCondensed", "Bahnschrift",
+        for name in ("Baloo Chettan 2", "Bahnschrift SemiCondensed", "Bahnschrift",
                      "Segoe UI Semibold", "Segoe UI", "DejaVu Sans"):
             probe = QFont(name, 10)
             if probe.exactMatch():
@@ -97,7 +95,7 @@ def _display(size: int, bold: bool = True) -> QFont:
         font.setPointSize(size)
     font.setBold(bold)
     # The plates' lettering is widely tracked; Qt spaces it per character.
-    font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 112)
+    font.setLetterSpacing(QFont.SpacingType.PercentageSpacing, 102)
     return font
 
 
@@ -115,6 +113,12 @@ class StarkPanel(QWidget):
 
     def _frame(self, p: QPainter) -> QRectF:
         """Draw the frame and heading; return the rectangle left for content."""
+        try:
+            import ui_chathan
+            return ui_chathan.paint_glass(p, QRectF(0, 0, self.width(), self.height()),
+                                          14.0, self.HEADING)
+        except Exception:
+            pass
         w, h = float(self.width()), float(self.height())
         cut = float(self.CUT)
 
@@ -618,7 +622,7 @@ class FrameOverlay(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         try:
             w, h = float(self.width()), float(self.height())
-            if w < 80 or h < 80:
+            if w < 80 or h < 80 or True:     # Kuttichathan: no frame brackets
                 return
             ink = _c("PRI")
             dim = _c("BORDER")
@@ -707,23 +711,16 @@ class HudOverlay(QWidget):
                 return          # too tight for furniture; the reactor comes first
             self._paint_badges(p, h)
             self._paint_clock(p, w)
-            self._paint_scan(p, w, h)
+            pass                      # Kuttichathan: no scan scale
         except Exception:
             pass
         finally:
             p.end()
 
     def _plate(self, p: QPainter, box: QRectF, cut: float = 9.0) -> None:
-        path = QPainterPath()
-        path.moveTo(box.left() + cut, box.top())
-        path.lineTo(box.right(), box.top())
-        path.lineTo(box.right(), box.bottom())
-        path.lineTo(box.left(), box.bottom())
-        path.lineTo(box.left(), box.top() + cut)
-        path.closeSubpath()
-        p.fillPath(path, _c("PANEL2", 206))
-        p.setPen(QPen(_c("BORDER_A"), 1))
-        p.drawPath(path)
+        p.setPen(QPen(_c("BORDER_B", 160), 1.2))
+        p.setBrush(_c("PANEL2", 200))
+        p.drawRoundedRect(box, 14, 14)
 
     def _paint_badges(self, p: QPainter, h: float) -> None:
         top = 10.0
@@ -805,6 +802,12 @@ class CutPanel(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         try:
+            try:
+                import ui_chathan
+                ui_chathan.paint_glass(p, QRectF(0, 0, self.width(), self.height()), 22.0)
+                return
+            except Exception:
+                pass
             w, h = float(self.width()), float(self.height())
             cut = 22.0
             path = QPainterPath()

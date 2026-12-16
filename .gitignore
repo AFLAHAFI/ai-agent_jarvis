@@ -63,3 +63,16 @@ desktop.ini
 logs/
 downloads/
 screenshots/
+
+# ── Android app: never commit built packages or signing keys ────────────────
+*.apk
+*.aab
+*.apks
+*.idsig
+*.keystore
+*.jks
+keystore.properties
+android/**/build/
+android/.gradle/
+android/local.properties
+dist/
