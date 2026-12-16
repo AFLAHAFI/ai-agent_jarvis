@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#140B2B</color>
+    <color name="panel">#2C1C57</color>
+    <color name="pri">#9B6BFF</color>
+    <color name="gold">#FFC94A</color>
+    <color name="text">#EFE7FF</color>
+    <style name="Theme.Chathan" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="colorPrimary">@color/pri</item>
+        <item name="colorAccent">@color/gold</item>
+    </style>
+</resources>

@@ -4108,12 +4108,14 @@ class RemoteKeyOverlay(QWidget):
 
     closed = pyqtSignal()
 
-    _OW, _OH = 400, 465
+    _OW, _OH = 400, 510
 
     def __init__(self, url: str, key: str, auto_login_url: str = "",
                  manual_url: str = "", expiry_secs: int = 600, parent=None,
-                 bind_error: str = ""):
+                 bind_error: str = "", app_link: str = ""):
         super().__init__(parent)
+        self._app_link = app_link
+        self._showing_app = False
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet(f"""
             RemoteKeyOverlay {{
@@ -4161,7 +4163,24 @@ class RemoteKeyOverlay(QWidget):
 
         self._update_qr(auto_login_url)
 
-        lay.addWidget(_lbl("Scan with phone camera to connect instantly", 8, color=C.TEXT_DIM))
+        self._qr_hint = _lbl("Scan with phone camera to connect instantly", 8, color=C.TEXT_DIM)
+        lay.addWidget(self._qr_hint)
+
+        # Phone app: the same QR box can show a one-time APK download link.
+        # Scan it with the phone camera once to install; after that, pair from
+        # inside the app by scanning the pairing QR.
+        self._app_btn = QPushButton("📱  Get the phone app" if app_link
+                                    else "📱  Phone app not built yet")
+        self._app_btn.setEnabled(bool(app_link))
+        self._app_btn.setFixedHeight(32)
+        self._app_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._app_btn.setStyleSheet(f"""
+            QPushButton {{ background: {C.ACC}; color: {C.BG}; border: none;
+                border-radius: 16px; font-weight: bold; padding: 0 14px; }}
+            QPushButton:disabled {{ background: {C.PANEL2}; color: {C.TEXT_DIM}; }}
+        """)
+        self._app_btn.clicked.connect(self._toggle_app_qr)
+        lay.addWidget(self._app_btn, alignment=Qt.AlignmentFlag.AlignCenter)
 
         # THE ONE FAILURE THAT LOOKS LIKE THE SERVER BEING OFF.
         #
@@ -4332,6 +4351,19 @@ class RemoteKeyOverlay(QWidget):
         self._timer_lbl.setText(f"Phone connected — {_aname()} ready")
         self._timer_lbl.setStyleSheet(f"color: {C.GREEN}; background: transparent;")
 
+    def _toggle_app_qr(self):
+        self._showing_app = not self._showing_app
+        if self._showing_app and self._app_link:
+            self._update_qr(self._app_link)
+            self._qr_hint.setText("Scan with the phone camera to download the app "
+                                  "(link works once, for 10 minutes)")
+            self._app_btn.setText("🔗  Back to pairing QR")
+        else:
+            self._showing_app = False
+            self._update_qr(self._auto_login_url)
+            self._qr_hint.setText("Scan inside the Kuttichathan app (or phone camera) to connect")
+            self._app_btn.setText("📱  Get the phone app")
+
     def _refresh_key(self):
         if self._on_new_key:
             result = self._on_new_key()
@@ -4340,6 +4372,8 @@ class RemoteKeyOverlay(QWidget):
                 key    = result[1]
                 auto   = result[2] if len(result) >= 3 else ""
                 manual = result[3] if len(result) >= 4 else url
+                if len(result) >= 6 and result[5]:
+                    self._app_link = result[5]
                 self._manual_url     = manual or url
                 self._url_lbl.setText(self._manual_url)
                 self._key_lbl.setText(key)
@@ -6919,13 +6953,14 @@ class MainWindow(QMainWindow):
         auto   = result[2] if len(result) >= 3 else ""
         manual = result[3] if len(result) >= 4 else url
         berr   = result[4] if len(result) >= 5 else ""
+        app_l  = result[5] if len(result) >= 6 else ""
         if self._remote_overlay:
             self._remote_overlay._do_close()
         cw  = self.centralWidget()
         ow, oh = RemoteKeyOverlay._OW, RemoteKeyOverlay._OH
         ov  = RemoteKeyOverlay(url, key, auto_login_url=auto, manual_url=manual,
                                expiry_secs=600, parent=cw,
-                               bind_error=berr)
+                               bind_error=berr, app_link=app_l)
         ov.set_new_key_callback(self.on_remote_clicked)
         ov.setGeometry(
             (cw.width()  - ow) // 2,

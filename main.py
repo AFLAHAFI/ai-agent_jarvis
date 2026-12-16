@@ -973,8 +973,21 @@ class JarvisLive:
         manual = self._dashboard.get_manual_url()
         # The bind error travels with the URL because the UI has no reference to
         # this object — it only ever sees what this callback returns.
-        return (url, key, f"{url}/auto-login?key={key}", manual,
-                getattr(self._dashboard, "_bind_error", "") or "")
+        # The phone app reads ts= (Tailscale) so it can still reach the laptop
+        # away from home Wi-Fi. A phone camera opening this link ignores it.
+        ts = ""
+        try:
+            ts = self._dashboard.get_tailscale_ip()
+        except Exception:
+            pass
+        auto = f"{url}/auto-login?key={key}" + (f"&ts={ts}" if ts else "")
+        app_link = ""
+        try:
+            app_link = self._dashboard.new_app_link()
+        except Exception:
+            pass
+        return (url, key, auto, manual,
+                getattr(self._dashboard, "_bind_error", "") or "", app_link)
 
     def _on_text_command(self, text: str):
         if not self._loop or not self.session:

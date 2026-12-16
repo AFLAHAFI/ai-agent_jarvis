@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The laptop dashboard is plain HTTP by default (see dashboard/server.py,
+     _ssl_enabled). Over Tailscale that traffic is already encrypted by
+     WireGuard. Only the laptop's own address is ever loaded: MainActivity
+     refuses to navigate anywhere else. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

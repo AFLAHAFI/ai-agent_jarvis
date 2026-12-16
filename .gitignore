@@ -76,3 +76,9 @@ android/**/build/
 android/.gradle/
 android/local.properties
 dist/
+
+# Paired phones (device token hashes + session keys)
+config/paired_devices.json
+
+# Android release signing key (created by tools/build_android.ps1)
+android/kuttichathan-release.jks

@@ -498,6 +498,53 @@ def _ensure_network_access(*ports: int) -> None:
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
+def _tailscale_ip() -> str:
+    """This laptop's Tailscale address (100.64.0.0/10), or "" if not connected.
+
+    Asks the tailscale CLI first; falls back to scanning local interfaces for
+    an address in Tailscale's range. Never raises.
+    """
+    import ipaddress
+    import shutil
+    import subprocess
+    cgnat = ipaddress.ip_network("100.64.0.0/10")
+    exe = shutil.which("tailscale") or r"C:\Program Files\Tailscale\tailscale.exe"
+    try:
+        if Path(exe).exists() or shutil.which("tailscale"):
+            r = subprocess.run([exe, "ip", "-4"], capture_output=True, text=True,
+                               timeout=3, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            for line in (r.stdout or "").split():
+                try:
+                    if ipaddress.ip_address(line.strip()) in cgnat:
+                        return line.strip()
+                except ValueError:
+                    pass
+    except Exception:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ipaddress.ip_address(ip) in cgnat:
+                return ip
+    except Exception:
+        pass
+    return ""
+
+
+# Paired phones survive a restart: device-token HASH -> session key. The raw
+# token only ever lives on the phone. Ignored by git (config/*.json secrets).
+_DEVICES_FILE = BASE_DIR / "config" / "paired_devices.json"
+# Built phone app. dist/ and *.apk are git-ignored: it is served from this
+# laptop only, through a short-lived link, and never published.
+APK_PATH = BASE_DIR / "dist" / "kuttichathan.apk"
+_APP_LINK_TTL = 10 * 60
+
+
+def _hash_token(tok: str) -> str:
+    import hashlib
+    return hashlib.sha256(tok.encode("utf-8")).hexdigest()
+
+
 def _local_ip() -> str:
     """Return the best LAN-facing IPv4 address, no internet required."""
     # Method 1: route trick (fast, works when internet is available)
@@ -689,7 +736,9 @@ class DashboardServer:
         self._connect_callback            = None
         self._pending_keys: dict[str, float] = {}
         self._throttle                    = _Throttle()
-        self._device_sessions: dict[str, dict] = {}  # device_token → {session_key}
+        self._device_sessions: dict[str, dict] = {}  # sha256(device_token) → {session_key}
+        self._load_devices()
+        self._app_links: dict[str, float] = {}      # one-time APK link token → expiry
         self._phone_audio_queue: asyncio.Queue    = asyncio.Queue(maxsize=200)
         self._uploads_dir                 = UPLOADS_DIR
         # Set by serve() when the port could not be taken, so the UI can say
@@ -707,6 +756,46 @@ class DashboardServer:
         key = ''.join(secrets.choice(_KEY_CHARS) for _ in range(8))
         self._pending_keys[key] = now + expiry_secs
         return key
+
+    # ── paired devices (persist across restarts) ──────────────────────────
+
+    def _load_devices(self) -> None:
+        try:
+            import json as _json
+            data = _json.loads(_DEVICES_FILE.read_text(encoding="utf-8"))
+            self._device_sessions = {h: {"session_key": k} for h, k in data.items()
+                                     if isinstance(h, str) and isinstance(k, str)}
+        except Exception:
+            self._device_sessions = {}
+
+    def _save_devices(self) -> None:
+        try:
+            import json as _json
+            _DEVICES_FILE.parent.mkdir(parents=True, exist_ok=True)
+            _DEVICES_FILE.write_text(_json.dumps(
+                {h: v["session_key"] for h, v in self._device_sessions.items()}),
+                encoding="utf-8")
+        except Exception as e:
+            print(f"[Dashboard] could not save paired devices: {e}")
+
+    # ── phone app download (one-time link) ────────────────────────────────
+
+    def app_available(self) -> bool:
+        return APK_PATH.is_file()
+
+    def new_app_link(self) -> str:
+        """A link the phone can open ONCE, within 10 minutes, to get the APK.
+        Returns "" when no APK has been built."""
+        if not self.app_available():
+            return ""
+        now = time.time()
+        self._app_links = {k: v for k, v in self._app_links.items() if v > now}
+        tok = secrets.token_urlsafe(24)
+        self._app_links[tok] = now + _APP_LINK_TTL
+        return f"{self.get_url()}/app/{tok}/kuttichathan.apk"
+
+    def get_tailscale_ip(self) -> str:
+        return _tailscale_ip()
 
     @staticmethod
     def _ssl_enabled() -> bool:
@@ -897,7 +986,8 @@ class DashboardServer:
             self._tokens[tok] = time.time()
             self._token_keys[tok] = key
             self._aes_key(key)
-            self._device_sessions[dev_tok] = {"session_key": key}
+            self._device_sessions[_hash_token(dev_tok)] = {"session_key": key}
+            self._save_devices()
 
             if self._connect_callback:
                 self._connect_callback()
@@ -930,9 +1020,10 @@ class DashboardServer:
             except Exception:
                 return JSONResponse({"ok": False}, status_code=400)
             dev_tok = (body.get("device_token") or "").strip()
-            if not dev_tok or dev_tok not in self._device_sessions:
+            dev_h = _hash_token(dev_tok) if dev_tok else ""
+            if not dev_h or dev_h not in self._device_sessions:
                 return JSONResponse({"ok": False}, status_code=401)
-            session_key = self._device_sessions[dev_tok]["session_key"]
+            session_key = self._device_sessions[dev_h]["session_key"]
             tok = secrets.token_urlsafe(32)
             self._tokens[tok] = time.time()
             self._token_keys[tok] = session_key
@@ -943,6 +1034,16 @@ class DashboardServer:
                 {"type": "sys", "text": "Known device reconnected automatically."}
             ))
             return JSONResponse({"ok": True, "token": tok, "key": session_key})
+
+        @app.get("/app/{tok}/kuttichathan.apk")
+        async def app_download(tok: str):
+            """The phone app, through a one-time link from the desktop QR."""
+            exp = self._app_links.pop(tok, 0.0)
+            if exp <= time.time() or not APK_PATH.is_file():
+                return HTMLResponse("<h3>Link expired. Open Remote Control on the laptop "
+                                    "and scan the phone-app QR again.</h3>", status_code=404)
+            return FileResponse(str(APK_PATH), filename="kuttichathan.apk",
+                                media_type="application/vnd.android.package-archive")
 
         @app.post("/api/revoke-devices")
         async def revoke_devices(req: Request):
@@ -962,6 +1063,7 @@ class DashboardServer:
             count = len(self._device_sessions)
             live  = len(self._tokens) - (1 if mine in self._tokens else 0)
             self._device_sessions.clear()
+            self._save_devices()
             keep = self._tokens.get(mine)
             self._tokens.clear()
             self._token_keys = {k: v for k, v in self._token_keys.items() if k == mine}

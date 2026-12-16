@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kuttichathan face for the launcher icon (108dp adaptive canvas). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- flame tuft -->
+    <path android:fillColor="#FFC94A"
+        android:pathData="M44,34 C44,26 50,22 50,16 C54,22 56,26 54,32 C58,26 62,24 62,18 C66,26 66,32 64,36 Z" />
+    <!-- horns -->
+    <path android:fillColor="#FFE08A" android:pathData="M36,40 Q34,28 30,26 Q38,30 42,38 Z" />
+    <path android:fillColor="#FFE08A" android:pathData="M72,40 Q74,28 78,26 Q70,30 66,38 Z" />
+    <!-- body -->
+    <path android:fillColor="#9B6BFF"
+        android:pathData="M54,32 C72,32 78,48 76,60 C74,74 66,80 54,80 C42,80 34,74 32,60 C30,48 36,32 54,32 Z" />
+    <!-- highlight -->
+    <path android:fillColor="#33FFFFFF" android:pathData="M44,40 a7,5 0 1,0 14,0 a7,5 0 1,0 -14,0 Z" />
+    <!-- eyes -->
+    <path android:fillColor="#FFFFFF" android:pathData="M42,54 a5,6 0 1,0 10,0 a5,6 0 1,0 -10,0 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M56,54 a5,6 0 1,0 10,0 a5,6 0 1,0 -10,0 Z" />
+    <path android:fillColor="#2A1250" android:pathData="M44,55 a3,4 0 1,0 6,0 a3,4 0 1,0 -6,0 Z" />
+    <path android:fillColor="#2A1250" android:pathData="M58,55 a3,4 0 1,0 6,0 a3,4 0 1,0 -6,0 Z" />
+    <!-- cheeks -->
+    <path android:fillColor="#66FF7EB6" android:pathData="M37,62 a4,2.5 0 1,0 8,0 a4,2.5 0 1,0 -8,0 Z" />
+    <path android:fillColor="#66FF7EB6" android:pathData="M63,62 a4,2.5 0 1,0 8,0 a4,2.5 0 1,0 -8,0 Z" />
+    <!-- smile -->
+    <path android:strokeColor="#2A1250" android:strokeWidth="2.2" android:strokeLineCap="round"
+        android:pathData="M49,65 Q54,69 59,65" />
+</vector>
