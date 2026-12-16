@@ -53,6 +53,7 @@ class _Pending:
     detail:  str
     run:     Callable[[], str]
     at:      float
+    on_cancel: Optional[Callable[[], None]] = None
 
 
 _pending: Optional[_Pending] = None
@@ -79,7 +80,8 @@ def _log(msg: str) -> None:
             pass
 
 
-def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
+def request(key: str, title: str, detail: str, run: Callable[[], str],
+            on_cancel: Optional[Callable[[], None]] = None) -> str:
     """Park an irreversible action behind the on-screen gate.
 
     Returns the sentence the tool should hand back to the model — phrased as an
@@ -95,7 +97,7 @@ def request(key: str, title: str, detail: str, run: Callable[[], str]) -> str:
 
     with _lock:
         _pending = _Pending(key=key, title=title, detail=detail,
-                            run=run, at=time.monotonic())
+                            run=run, at=time.monotonic(), on_cancel=on_cancel)
 
     try:
         _show_cb(title, detail)
@@ -132,12 +134,13 @@ def resolve(accepted: bool) -> None:
     if p is None:
         return
 
-    if time.monotonic() - p.at > TIMEOUT_SECONDS:
-        _log(f"SYS: Confirmation expired — {p.title}")
-        return
-
-    if not accepted:
-        _log(f"SYS: Cancelled — {p.title}")
+    if time.monotonic() - p.at > TIMEOUT_SECONDS or not accepted:
+        _log(f"SYS: {'Cancelled' if accepted is False else 'Confirmation expired'} — {p.title}")
+        if p.on_cancel:
+            try:
+                p.on_cancel()
+            except Exception:
+                pass
         return
 
     def _worker():

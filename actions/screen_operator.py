@@ -129,6 +129,176 @@ def _is_destructive(text: str) -> str:
     return found.group(1) if found else ""
 
 
+# ── the moment of no return: always stop and ask ─────────────────────────────
+# Typing a message, finding a channel, filling a comment box: all fine to do
+# alone. Pressing the button that SENDS it to another person, or posts it in
+# public, is not. The run goes right up to that button, stops, and asks. The
+# click happens only after the user says yes (HUD button, or their own spoken
+# or typed "yes"; never the model's).
+_COMMIT_WORDS = (
+    "send", "sends", "post", "posts", "publish", "submit", "reply", "comment",
+    "tweet", "share", "upload", "forward", "invite", "order", "book", "confirm",
+    "pay", "buy", "purchase", "delete", "remove", "uninstall", "checkout",
+)
+_COMMIT_RE = re.compile(
+    r"(?<![a-z])(" + "|".join(re.escape(w) for w in _COMMIT_WORDS) + r")(?![a-z])")
+_OK_WAIT_S = 85.0          # under confirm.TIMEOUT_SECONDS
+
+
+def _commit_word(step: dict, history: list[str]) -> str:
+    """The reason this step needs a yes first, or ""."""
+    action = str(step.get("action") or "").lower()
+    if action in ("click", "double_click"):
+        label = f"{step.get('label', '')} {step.get('target', '')}".lower()
+        m = _COMMIT_RE.search(label) or _DESTRUCTIVE_RE.search(label)
+        return m.group(1) if m else ""
+    # Enter right after typing is how chat apps send. Ctrl+Enter too.
+    typed_last = bool(history) and "typed" in history[-1]
+    if action == "press" and str(step.get("key", "")).lower() in ("enter", "return") and typed_last:
+        return "send (Enter)"
+    if action == "hotkey" and "enter" in str(step.get("keys", "")).lower() and typed_last:
+        return "send (Enter)"
+    return ""
+
+
+def _ask_first(player, word: str, step: dict, task: str) -> bool:
+    """Block this run until the user says yes or no. True = go ahead."""
+    from core import confirm
+    what = str(step.get("label") or step.get("target") or word)
+    decided = threading.Event()
+    answer = {"ok": False}
+
+    def _yes() -> str:
+        answer["ok"] = True
+        decided.set()
+        return "Going ahead."
+
+    def _no() -> None:
+        decided.set()
+
+    msg = confirm.request(
+        key=f"screen_operator:commit:{what[:40]}",
+        title=f"{word.capitalize()}: {what}?",
+        detail=f"Everything is ready. I stopped right before '{what}'.\n\nTask: {task}",
+        run=_yes, on_cancel=_no)
+    if "[CONFIRMATION_PENDING]" not in msg:
+        return False                        # no way to ask: never go ahead
+    _report(player, f"ready — waiting for your OK before: {what}")
+    _say(player, f"Everything is ready and I stopped just before '{what}'. Ask the user "
+                 f"in one short sentence, in their language, whether to {word} it now. "
+                 f"They say yes or no, or press the button on the HUD.")
+    _log_action("ask", task, what=what, word=word)
+    end = time.monotonic() + _OK_WAIT_S
+    while time.monotonic() < end and not _stop.is_set():
+        if decided.wait(0.2):
+            break
+    if not decided.is_set():
+        confirm.resolve(False)              # take the banner down; counts as no
+    _log_action("yes" if answer["ok"] else "no", task, what=what)
+    return answer["ok"] and not _stop.is_set()
+
+
+def _say(player, instruction: str) -> None:
+    target = player if player is not None else _ui
+    if target is not None and hasattr(target, "request_say"):
+        try:
+            target.request_say(instruction)
+        except Exception:
+            pass
+
+
+# ── action log: every action on the screen, one JSON line each ──────────────
+def _log_action(kind: str, task: str, **info) -> None:
+    try:
+        from pathlib import Path as _P
+        d = _P(__file__).resolve().parent.parent / "logs"
+        d.mkdir(exist_ok=True)
+        rec = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "kind": kind, "task": task[:200]}
+        rec.update({k: str(v)[:200] for k, v in info.items()})
+        with open(d / "actions.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except Exception:
+        pass
+
+
+# ── panic stop: Esc anywhere stops the run before its next action ───────────
+def _watch_escape() -> None:
+    try:
+        import ctypes
+        get = ctypes.windll.user32.GetAsyncKeyState
+    except Exception:
+        return
+    get(0x1B)                                   # clear the "pressed since" bit
+    while _running.is_set():
+        if get(0x1B) & 0x8000:
+            _stop.set()
+            print("[ScreenOperator] Esc pressed — stopping")
+            return
+        time.sleep(0.05)
+
+
+# ── click by name: Windows UI Automation before pixels ──────────────────────
+def _uia_point(label: str) -> Optional[tuple[int, int]]:
+    """Centre of a visible control named `label` in the foreground window.
+
+    Buttons, links, menu items and fields carry their real names in UI
+    Automation, so "Send" is found exactly, wherever it is drawn. Vision is the
+    fallback for things without a name (icons in games, canvas apps)."""
+    label = (label or "").strip().lower()
+    if not label or len(label) > 60:
+        return None
+    result: list = []
+
+    def _search():
+        try:
+            from pywinauto import Desktop
+            import ctypes
+            hwnd = ctypes.windll.user32.GetForegroundWindow()
+            win = Desktop(backend="uia").window(handle=hwnd)
+            best = None
+            for el in win.descendants():
+                try:
+                    name = (el.window_text() or "").strip().lower()
+                    if not name:
+                        continue
+                    if name == label or (best is None and label in name and len(name) <= len(label) + 25):
+                        r = el.rectangle()
+                        if r.width() > 2 and r.height() > 2 and el.is_visible():
+                            best = ((r.left + r.right) // 2, (r.top + r.bottom) // 2)
+                            if name == label:
+                                break
+                except Exception:
+                    continue
+            if best:
+                result.append(best)
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_search, daemon=True)
+    t.start()
+    t.join(4.0)                                 # a huge web page must not stall the run
+    return result[0] if result else None
+
+
+# ── was it REALLY done? a second look before saying so ──────────────────────
+_VERIFY_PROMPT = """The task was: {task}
+The assistant believes it is finished. Look at this screenshot ONLY.
+Is there visible proof on screen that the task is complete?
+Reply with strictly valid JSON: {{"done": true or false, "evidence": "what on screen proves it, or what is missing"}}"""
+
+
+def _verify_done(task: str, image: bytes, mime: str) -> tuple[bool, str]:
+    try:
+        from google.genai import types as gtypes
+        reply = gemini.text([gtypes.Part.from_bytes(data=image, mime_type=mime),
+                             _VERIFY_PROMPT.format(task=task)],
+                            tier=gemini.SMART, timeout_ms=_PLAN_TIMEOUT_MS) or ""
+        data = json.loads(reply[reply.find("{"): reply.rfind("}") + 1])
+        return bool(data.get("done")), str(data.get("evidence") or "")
+    except Exception as e:
+        return True, f"(could not double-check: {e})"
+
+
 # ── screen capture ───────────────────────────────────────────────────────────
 def _grab() -> tuple[bytes, str]:
     """One screen capture, as (bytes, mime). The compressed path first."""
@@ -287,6 +457,7 @@ Reply with strictly valid JSON and nothing else:
 {{"thought": "one short sentence on what you see and why this action",
   "action": "click | double_click | right_click | type | hotkey | press | scroll | wait | done | fail",
   "target": "what to click, described so a person could point at it — required for click actions",
+  "label": "the exact visible text or name on that element, e.g. Send, Post, Search — empty if it has none",
   "text": "the text to type — for type only",
   "keys": "ctrl+c — for hotkey only",
   "key": "enter — for press only",
@@ -299,7 +470,10 @@ RULES
 - Describe a target by what it LOOKS like and where it is: "the blue Download
   button at the top right", not "the button".
 - If what you need is off screen, scroll — do not guess at a coordinate.
-- If the screen already shows the task is complete, answer "done".
+- If the screen already shows the task is complete, answer "done" and in
+  "reason" say what on screen proves it.
+- Do everything up to a Send / Post / Comment / Pay / Delete button, then click
+  it as the next action: the user will be asked before that click happens.
 - If the task cannot be done from this screen and no action would help,
   answer "fail" and say why. Do not keep trying.
 - Never answer with an action you have already tried twice.
@@ -445,8 +619,14 @@ def _run(task: str, max_steps: int, player) -> str:
         target = str(step.get("target") or "").strip()
 
         if action == "done":
-            return outcome.done("screen_operator", task=task, steps=step_no - 1,
-                                result=str(step.get("reason") or "the screen shows it is finished"))
+            ok, evidence = _verify_done(task, image, mime)
+            if ok:
+                _log_action("done", task, evidence=evidence)
+                return outcome.done("screen_operator", task=task, steps=step_no - 1,
+                                    result=evidence or str(step.get("reason") or "finished"))
+            history.append(f"step {step_no}: thought it was done, but a second look says: {evidence}")
+            _report(player, f"not finished yet — {evidence}")
+            continue
         if action == "fail":
             return outcome.failed("screen_operator",
                                   str(step.get("reason") or "no action would help"),
@@ -470,7 +650,9 @@ def _run(task: str, max_steps: int, player) -> str:
             if not target:
                 history.append(f"step {step_no}: a click with nothing to click was proposed")
                 continue
-            point = _locate(target, image, mime)
+            point = _uia_point(str(step.get("label") or ""))
+            if point is None:
+                point = _locate(target, image, mime)
             if point is None:
                 history.append(f"step {step_no}: '{target}' is not on this screen")
                 _report(player, f"'{target}' is not on screen — looking again")
@@ -482,7 +664,17 @@ def _run(task: str, max_steps: int, player) -> str:
         if action in ("click", "double_click", "right_click"):
             CLICKS += 1
 
+        word = _commit_word(step, history)
+        if word and not _ask_first(player, word, step, task):
+            _log_action("held", task, what=step.get("label") or step.get("target"))
+            return outcome.unverified(
+                "screen_operator",
+                f"everything is ready, but I did not {word} because you did not say yes",
+                task=task, steps=step_no - 1, did="; ".join(history[-3:]))
+
         result = _do(step, point)
+        _log_action(action, task, target=step.get("label") or target, result=result,
+                    text=step.get("text", ""))
         time.sleep(_SETTLE_S)
 
         image, mime = _grab()
@@ -566,7 +758,9 @@ def screen_operator(parameters: dict, player=None, session_memory=None) -> str:
 def _start(task: str, max_steps: int, player) -> str:
     _stop.clear()
     _running.set()
-    _report(player, f"screen task: {task}")
+    threading.Thread(target=_watch_escape, daemon=True, name="op-esc").start()
+    _log_action("start", task)
+    _report(player, f"screen task: {task}  (press Esc to stop)")
     _strip(player, "screen_task_begin", task, max_steps)
     summary = ""
     try:

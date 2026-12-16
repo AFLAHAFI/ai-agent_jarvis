@@ -302,7 +302,7 @@ def _describe_limits(has_vision: bool, has_mic: bool) -> str:
     language.
     """
     out = [
-        "- You have full operator authority to drive the mouse, keyboard, and screen clicks for any application on this machine via computer_control.",
+        "- You can drive the mouse, keyboard and screen of this machine via computer_control and screen_operator. Sending, posting, paying and deleting always wait for the user's yes.",
         "- You act on this machine only. You cannot reach the user's other physical devices or external hardware except through the tools listed above.",
         "- You remember what is in the memory block and what has been said this session. Anything else you were told before is gone unless it was saved.",
     ]
@@ -1004,6 +1004,8 @@ class JarvisLive:
                 getattr(self._dashboard, "_bind_error", "") or "", app_link)
 
     def _on_text_command(self, text: str):
+        if self._answer_confirmation(text):
+            return
         if not self._loop or not self.session:
             return
         # Respect wake-word sleep: a typed command must not be answered while
@@ -1019,6 +1021,40 @@ class JarvisLive:
             ),
             self._loop
         )
+
+    # The WHOLE reply must be a yes or a no ("yes", "ok send it", "ശരി"), so a
+    # new command like "send hi to Rahul" is never mistaken for approval.
+    # No \b: it does not work after Malayalam vowel signs.
+    _YES_RE = re.compile(
+        r"^\W*(yes|yeah|yep|ok(ay)?|sure|go ahead|do it|send|post|confirm|haa|aa|"
+        r"ശരി|ഓക്കെ|ഓകെ|അതെ|ചെയ്തോ|ചെയ്തോളൂ|അയച്ചോ|അയക്ക്|അയച്ചോളൂ|ആയിക്കോട്ടെ|ഉം)"
+        r"(\s+(it|now|please|da|bro|ok|send|post|ചെയ്യ്)){0,2}[\s.!]*$", re.I)
+    _NO_RE = re.compile(
+        r"^\W*(no|nope|don'?t|stop|cancel|wait|വേണ്ട|ഇല്ല|നിർത്ത്|അരുത്|വേണ്ടാ)"
+        r"(\s+(it|now|please|da|bro|send))?[\s.!]*$", re.I)
+
+    def _answer_confirmation(self, text: str) -> bool:
+        """The user's OWN words (speech transcript or typed) answering a
+        pending confirmation. Never fed from the model's output, so the model
+        cannot approve its own action. True if the text was used as an answer."""
+        try:
+            from core import confirm
+            if not confirm.pending_title():
+                return False
+            t = (text or "").strip()
+            if len(t) > 40:
+                return False                # a long sentence is not a yes/no
+            if self._YES_RE.search(t):
+                confirm.resolve(True)
+                self.ui.write_log("SYS: You said yes — going ahead.")
+                return True
+            if self._NO_RE.search(t):
+                confirm.resolve(False)
+                self.ui.write_log("SYS: You said no — not done.")
+                return True
+        except Exception as e:
+            print(f"[{_TAG}] confirm answer failed: {e}")
+        return False
 
     def _on_file_uploaded(self, path) -> None:
         """A file arrived from the phone: show it to the model and ask for a reply.
@@ -1867,6 +1903,7 @@ class JarvisLive:
                                 self.ui.write_log(f"You: {full_in}")
                                 self._session_log.append(f"User: {full_in}")
                                 self._auto_memory.feed(full_in)
+                                self._answer_confirmation(full_in)
                                 if re.search(r'(\b(hey\s+)?jarvis\b|\b(kutti)?chath(a|an|aa)\b|ചാത്ത)', full_in, re.IGNORECASE):
                                     try:
                                         self.ui.bring_to_front()
@@ -2436,6 +2473,9 @@ class JarvisLive:
                     self._dashboard._command_queue.get(), timeout=0.5
                 )
                 if not text:
+                    continue
+                # "yes" / "ശരി" typed on the phone answers a waiting confirmation.
+                if self._answer_confirmation(text):
                     continue
                 # Wait up to 8s for session to become ready after a wake
                 for _ in range(80):

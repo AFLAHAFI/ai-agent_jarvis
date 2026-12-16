@@ -732,6 +732,25 @@ def computer_control(
 
         if action in ("screen_click", "screen_double_click"):
             desc   = params.get("description", "")
+            # Clicking Send / Post / Pay / Delete waits for the user's own yes,
+            # the same gate screen_operator uses.
+            from actions.screen_operator import _COMMIT_RE, _DESTRUCTIVE_RE
+            m = _COMMIT_RE.search(desc.lower()) or _DESTRUCTIVE_RE.search(desc.lower())
+            if m:
+                from core import confirm
+
+                def _go(d=desc, dbl=(action == "screen_double_click")) -> str:
+                    c = _screen_find(d)
+                    if not c:
+                        return f"'{d}' is no longer on screen; nothing was clicked."
+                    _click(x=c[0], y=c[1], clicks=2 if dbl else 1)
+                    return f"Clicked '{d}'."
+
+                return confirm.request(
+                    key=f"computer_control:{desc[:40]}",
+                    title=f"{m.group(1).capitalize()}: click '{desc}'?",
+                    detail=f"I will click '{desc}' on your screen once you say yes.",
+                    run=_go)
             coords = _screen_find(desc)
             if coords:
                 time.sleep(0.15)
@@ -794,7 +813,7 @@ TOOL = {
     "description": (
         "Direct visual computer control: type, click, hotkeys, scroll, move mouse, "
         "screenshots, find and click visual elements on screen, and CLOSE an application. "
-        "You have FULL OPERATOR PERMISSIONS. Use action='screen_click' or 'screen_double_click' with 'description' "
+        "Use action='screen_click' or 'screen_double_click' with 'description' "
         "(e.g. 'search bar', 'mute button', 'chat with Amjad Ali', 'unread WhatsApp message', 'Send button') "
         "whenever the user asks to click, open, or interact with any visual UI button, chat, link, or element on screen. "
         "Use action='close_app' with 'app_name' whenever the user asks to close, quit or exit a program. "
