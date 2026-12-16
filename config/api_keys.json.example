@@ -14,5 +14,8 @@
   "watchdog_enabled": true,
   "voice_name": "Puck",
   "voice_pitch": 1.3,
-  "wake_model_path": ""
+  "wake_model_path": "",
+  "wake_sleep_minutes": 10,
+  "chrome_account": "",
+  "chrome_profile": ""
 }

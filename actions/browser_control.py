@@ -487,7 +487,9 @@ def _open_native(url: str, browser_name: Optional[str]) -> str:
     # Default browser via the OS — exactly like the user clicking a link.
     try:
         if _OS == "Windows":
-            os.startfile(url)                       # ShellExecute → default browser
+            from core.my_browser import open_url as _mine
+            if not _mine(url):                      # owner's Chrome profile first
+                os.startfile(url)                   # ShellExecute → default browser
         elif _OS == "Darwin":
             subprocess.run(["open", url], check=True, timeout=10)
         else:

@@ -874,6 +874,10 @@ class DashboardServer:
     def set_connect_callback(self, fn) -> None:
         self._connect_callback = fn
 
+    def set_upload_callback(self, fn) -> None:
+        """fn(path: Path) is called after a phone upload is saved."""
+        self._upload_callback = fn
+
     # ── broadcast ────────────────────────────────────────────────────────
 
     async def broadcast(self, msg: dict) -> None:
@@ -1170,6 +1174,15 @@ class DashboardServer:
                     except Exception:
                         pass
                     return JSONResponse({"error": str(exc)}, status_code=500)
+
+                # Hand the file to the assistant, so it looks at it and answers.
+                # Without this the file only sat in the uploads folder.
+                cb = getattr(self, "_upload_callback", None)
+                if cb:
+                    try:
+                        cb(dest)
+                    except Exception as exc:
+                        print(f"[Dashboard] upload callback failed: {exc}")
 
                 asyncio.create_task(self.broadcast({
                     "type": "file_received",

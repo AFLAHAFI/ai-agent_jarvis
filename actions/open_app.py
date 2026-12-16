@@ -35,6 +35,7 @@ WHY IT IS NOT A LIST OF APPLICATIONS
     work exactly as well as the software we have.
 """
 import os
+from pathlib import Path
 import platform
 import shutil
 import subprocess
@@ -89,6 +90,72 @@ def _desktop_search(app_name: str) -> bool:
         return False
 
 
+_SHORTCUTS: dict[str, str] | None = None
+
+
+def installed_shortcuts() -> dict[str, str]:
+    """{lower-case name: .lnk path} for every Start Menu and Desktop shortcut.
+
+    This is what a person sees in the Start Menu, so "Photoshop", "Adobe
+    Premiere Pro" or a game launcher are found by the name they are called,
+    without the app being on PATH. Scanned once, then cached.
+    """
+    global _SHORTCUTS
+    if _SHORTCUTS is not None:
+        return _SHORTCUTS
+    roots = [
+        Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Microsoft/Windows/Start Menu/Programs",
+        Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs",
+        Path(os.environ.get("USERPROFILE", "")) / "Desktop",
+        Path(os.environ.get("PUBLIC", r"C:\Users\Public")) / "Desktop",
+    ]
+    found: dict[str, str] = {}
+    skip = ("uninstall", "readme", "help", "website", "release notes")
+    for root in roots:
+        try:
+            for lnk in root.rglob("*.lnk"):
+                name = lnk.stem.lower()
+                if not any(w in name for w in skip):
+                    found.setdefault(name, str(lnk))
+        except Exception:
+            pass
+    # Store / UWP apps (WhatsApp, Notepad, Calculator...) have no .lnk file;
+    # Get-StartApps lists them with an AppID that shell:AppsFolder can start.
+    try:
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "Get-StartApps | ForEach-Object { $_.Name + '|' + $_.AppID }"],
+            capture_output=True, text=True, timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        for line in (r.stdout or "").splitlines():
+            name, _, appid = line.partition("|")
+            name = name.strip().lower()
+            if name and appid.strip() and not any(w in name for w in skip):
+                found.setdefault(name, "shell:AppsFolder\\" + appid.strip())
+    except Exception:
+        pass
+    _SHORTCUTS = found
+    return found
+
+
+def _find_shortcut(app_name: str) -> str:
+    """Best Start Menu shortcut for a spoken name, or ""."""
+    import difflib
+    want = app_name.lower().replace(".exe", "").strip()
+    if not want:
+        return ""
+    names = installed_shortcuts()
+    if want in names:
+        return names[want]
+    # every spoken word appears in the shortcut name ("premiere" -> "Adobe Premiere Pro 2025")
+    words = want.split()
+    hits = [n for n in names if all(w in n for w in words)]
+    if hits:
+        return names[min(hits, key=len)]
+    close = difflib.get_close_matches(want, list(names), n=1, cutoff=0.86)
+    return names[close[0]] if close else ""
+
+
 def _launch_windows(app_name: str) -> bool:
     """-> was a launch REQUESTED successfully. Never 'did it open'.
 
@@ -124,6 +191,16 @@ def _launch_windows(app_name: str) -> bool:
             return True
         except Exception as exc:
             print(f"[open_app] startfile failed for {app_name!r}: {exc}")
+
+    # An installed app's Start Menu / Desktop shortcut, matched by name.
+    lnk = _find_shortcut(app_name)
+    if lnk:
+        try:
+            os.startfile(lnk)                    # noqa: S606 — a shortcut file, no shell
+            print(f"[open_app] shortcut: {lnk}")
+            return True
+        except Exception as exc:
+            print(f"[open_app] shortcut failed for {lnk!r}: {exc}")
 
     return _desktop_search(app_name)
 

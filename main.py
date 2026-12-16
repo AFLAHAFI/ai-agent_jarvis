@@ -724,7 +724,18 @@ class JarvisLive:
         self._wake_enabled     = get_wake_word_enabled()
         self._awake            = not self._wake_enabled
         self._wake_detector: WakeWordDetector | None = None
-        self._wake_sleep_timeout = WAKE_SLEEP_TIMEOUT
+        # Silence before auto-sleep; "wake_sleep_minutes" in config (default 10).
+        try:
+            from memory.config_manager import load_api_keys as _lk
+            _mins = float(_lk().get("wake_sleep_minutes", 10))
+        except Exception:
+            _mins = 10.0
+        self._wake_sleep_timeout = max(WAKE_SLEEP_TIMEOUT, _mins * 60.0)
+        try:
+            from core.my_browser import install as _install_browser
+            _install_browser()                  # links open in the owner's Chrome
+        except Exception as e:
+            print(f"[{_TAG}] Chrome profile setup skipped: {e}")
 
         # Restore the saved push-to-talk preference. Doing it here rather than
         # in __init__ means the hotkey thread only exists once there is a
@@ -813,7 +824,7 @@ class JarvisLive:
             if speaking:
                 continue
             if (time.monotonic() - self._last_user_speech) > self._wake_sleep_timeout:
-                self.sleep(reason="no speech for 2 minutes")
+                self.sleep(reason=f"no speech for {int(self._wake_sleep_timeout // 60)} minutes")
 
     # ── Wake word: UI callbacks (called from the Qt thread) ──────────────────
 
@@ -1005,6 +1016,34 @@ class JarvisLive:
             ),
             self._loop
         )
+
+    def _on_file_uploaded(self, path) -> None:
+        """A file arrived from the phone: show it to the model and ask for a reply.
+
+        Images and PDFs go to the model as inline data (it can see them); other
+        files are announced by name and folder so a tool can open them.
+        """
+        if not self._loop or not self.session:
+            return
+        import mimetypes
+        from pathlib import Path as _P
+        p = _P(path)
+        mime = mimetypes.guess_type(p.name)[0] or ""
+        note = (f"I sent you a file from my phone: {p.name} (saved at {p}). "
+                "Look at it and tell me briefly what it is.")
+        parts = [{"text": note}]
+        try:
+            if (mime.startswith("image/") or mime == "application/pdf") and p.stat().st_size <= 15 * 1024 * 1024:
+                parts.append({"inline_data": {"mime_type": mime, "data": p.read_bytes()}})
+        except Exception as e:
+            print(f"[{_TAG}] could not read upload: {e}")
+        self.ui.write_log(f"SYS: File from phone: {p.name}")
+        if self._wake_enabled and not self._awake:
+            self.wake(reason="file from phone")
+        asyncio.run_coroutine_threadsafe(
+            self.session.send_client_content(
+                turns={"role": "user", "parts": parts}, turn_complete=True),
+            self._loop)
 
     def _tail_active(self) -> bool:
         """True while the speakers may still be finishing our last sentence."""
@@ -2555,6 +2594,7 @@ class JarvisLive:
             from dashboard.server import DashboardServer
             self._dashboard = DashboardServer()
             self._dashboard.set_connect_callback(self._on_phone_connected)
+            self._dashboard.set_upload_callback(self._on_file_uploaded)
             asyncio.create_task(self._dashboard.serve())
             # Runs for the whole lifetime, not just inside an active session
             asyncio.create_task(self._process_dashboard_commands())
